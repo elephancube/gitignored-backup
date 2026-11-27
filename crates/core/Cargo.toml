@@ -1,0 +1,64 @@
+[package]
+name = "gitignored-backup-core"
+description = "Core logic of gitignored-backup (no Tauri dependency)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "gitignored_backup_core"
+
+[dependencies]
+# age format (spec 11.13): files to a per-backup X25519 recipient, the
+# identity itself wrapped with a passphrase (scrypt). No optional
+# features: `plugin` would spawn external binaries (`which`, `wsl`), `ssh`
+# adds RSA/SSH keys, `armor`/`cli-common`/`async`/`web-sys` are not needed.
+# The default set is empty; the crate does no networking. The passphrase type
+# is `age::secrecy::SecretString` (re-exported, so the versions always match).
+age = { version = "0.12.1", default-features = false }
+# Source hashing for the "hash" comparison mode (spec 11.5). No networking.
+# Default features are off: we only need `std` (Hasher::update_reader); the
+# optional `rayon` / `mmap` features would add a thread pool and memmap2 we do
+# not need (files are hashed one by one, 11.18). SIMD is still picked at runtime.
+blake3 = { version = "1.8.8", default-features = false, features = ["std"] }
+# OS randomness for the local hash key (11.4). Already in the tree via uuid.
+getrandom = "0.4"
+ignore = "0.4"
+# File change watching (11.11). Only the native backends are enabled:
+# ReadDirectoryChangesW on Windows (built in), FSEvents on macOS
+# (`macos_fsevent`, objc2 bindings). No inotify/kqueue/polling extras, no
+# channel/async/serde features and no networking. The debouncer crate is not
+# used: the debounce rule is our own pure state machine (watcher::Debouncer).
+notify = { version = "9.0.0", default-features = false, features = ["macos_fsevent"] }
+# OS keychain API for the passphrase (11.13). The platform stores are the
+# target-specific crates below (Windows Credential Manager, macOS Keychain);
+# no Secret Service / D-Bus store is linked. No networking.
+keyring-core = "1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+time = { version = "0.3", default-features = false, features = ["std", "serde-well-known"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Process liveness check for crash recovery of the destination lock (spec 11.3).
+# Plain OS bindings, no networking.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Time"] }
+# Credential Manager store for keyring-core. The default `search` feature
+# (regex) is not needed: entries are looked up by exact name only.
+windows-native-keyring-store = { version = "1.1", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", default-features = false, features = ["std"] }
+
+# macOS Keychain store for keyring-core (legacy file keychain via
+# security-framework; the `protected` data-protection store is not used).
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0", default-features = false, features = ["keychain"] }
+
+[dev-dependencies]
+tempfile = "3"
+# datetime!/offset! literals in tests (compile-time proc macros, no runtime code).
+time = { version = "0.3", features = ["macros"] }

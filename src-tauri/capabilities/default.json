@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window: listening to the app's events only. The app's own commands need no permission; the plugins (dialog, notification, autostart, single-instance) are used from Rust only, so none of their permissions are granted to the webview. No http/shell/opener/fs/updater (spec 11.19).",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

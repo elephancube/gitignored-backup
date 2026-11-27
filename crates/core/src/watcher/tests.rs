@@ -1,0 +1,552 @@
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use notify::Event;
+use notify::event::{AccessKind, CreateKind, EventKind, ModifyKind, RemoveKind};
+
+use super::*;
+use crate::runner::RunOutcome;
+use crate::scanner::{GlobalExcludes, PresetToggles};
+
+const WAIT: Duration = Duration::from_secs(300);
+
+fn secs(base: Instant, s: u64) -> Instant {
+    base + Duration::from_secs(s)
+}
+
+// ------------------------------------------------------------ debouncer
+
+#[test]
+fn burst_of_changes_gives_one_due_after_the_wait() {
+    let t0 = Instant::now();
+    let mut d = Debouncer::new(WAIT);
+    assert!(!d.poll(t0));
+    for i in 0..50 {
+        d.on_change(secs(t0, i));
+    }
+    assert!(d.is_pending());
+    assert!(!d.poll(secs(t0, 49)));
+    assert!(!d.poll(secs(t0, 49 + 299)));
+    assert!(d.poll(secs(t0, 49 + 300)));
+    // Consumed: not due again without a new change.
+    assert!(!d.poll(secs(t0, 49 + 301)));
+    assert!(!d.is_pending());
+    assert_eq!(d.deadline(), None);
+}
+
+#[test]
+fn new_events_keep_extending_the_wait() {
+    let t0 = Instant::now();
+    let mut d = Debouncer::new(WAIT);
+    d.on_change(t0);
+    assert_eq!(d.deadline(), Some(secs(t0, 300)));
+    d.on_change(secs(t0, 200));
+    assert!(!d.poll(secs(t0, 300)));
+    assert!(!d.poll(secs(t0, 499)));
+    d.on_change(secs(t0, 450));
+    assert!(!d.poll(secs(t0, 700)));
+    assert!(d.poll(secs(t0, 750)));
+}
+
+#[test]
+fn a_change_after_the_run_starts_a_new_period() {
+    let t0 = Instant::now();
+    let mut d = Debouncer::new(WAIT);
+    d.on_change(t0);
+    assert!(d.poll(secs(t0, 300)));
+    d.on_change(secs(t0, 310));
+    assert!(!d.poll(secs(t0, 400)));
+    assert!(d.poll(secs(t0, 610)));
+}
+
+#[test]
+fn overflow_counts_as_a_change_and_flags_a_rescan() {
+    let t0 = Instant::now();
+    let mut d = Debouncer::new(WAIT);
+    d.on_overflow(t0);
+    assert!(!d.poll(secs(t0, 10)));
+    assert!(d.poll(secs(t0, 300)));
+    assert!(d.take_rescan_needed());
+    assert!(!d.take_rescan_needed());
+}
+
+#[test]
+fn clock_jitter_never_moves_the_deadline_back() {
+    let t0 = Instant::now();
+    let mut d = Debouncer::new(WAIT);
+    d.on_change(secs(t0, 100));
+    d.on_change(secs(t0, 50));
+    assert_eq!(d.deadline(), Some(secs(t0, 400)));
+}
+
+// ------------------------------------------------------- event filtering
+
+fn repo() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    fs::create_dir(d.path().join(".git")).unwrap();
+    fs::write(d.path().join(".gitignore"), "*.log\ntarget/\n*.dat\n").unwrap();
+    d
+}
+
+fn scan_options() -> ScanOptions {
+    ScanOptions {
+        global_excludes: GlobalExcludes::Disabled,
+        presets: PresetToggles::all(false),
+        ..ScanOptions::default()
+    }
+}
+
+fn shared(root: &Path) -> Shared {
+    Shared {
+        matcher: PathMatcher::new(root, &scan_options()).unwrap(),
+        debouncer: Debouncer::new(WAIT),
+        dead: false,
+    }
+}
+
+fn ev(kind: EventKind, path: &Path) -> notify::Result<Event> {
+    Ok(Event::new(kind).add_path(path.to_path_buf()))
+}
+
+fn create(path: &Path) -> notify::Result<Event> {
+    ev(EventKind::Create(CreateKind::File), path)
+}
+
+#[test]
+fn only_ignored_files_count() {
+    let d = repo();
+    let r = d.path();
+    let t0 = Instant::now();
+    let mut s = shared(r);
+    // Tracked file, .git internals, a temp file of ours, the reserved folder.
+    for p in [
+        r.join("src/main.rs"),
+        r.join(".git/index.lock"),
+        r.join(".git/objects/aa/bb.log"),
+        r.join(".build.log.0123456789abcdef.gbtmp"),
+        r.join(".gitignored-backup/x.log"),
+    ] {
+        process_event(&mut s, create(&p), t0);
+    }
+    process_event(
+        &mut s,
+        ev(EventKind::Access(AccessKind::Any), &r.join("a.log")),
+        t0,
+    );
+    assert!(!s.debouncer.is_pending());
+    // An ignored file does.
+    process_event(&mut s, create(&r.join("build.log")), t0);
+    assert!(s.debouncer.is_pending());
+    assert!(s.debouncer.poll(t0 + WAIT));
+}
+
+#[test]
+fn deleted_ignored_directory_counts() {
+    let d = repo();
+    let r = d.path();
+    let mut s = shared(r);
+    // `target` no longer exists: kind unknown, the `target/` rule still matches.
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Folder), &r.join("target")),
+        Instant::now(),
+    );
+    assert!(s.debouncer.is_pending());
+}
+
+#[test]
+fn gitignore_change_reloads_rules_and_counts() {
+    let d = repo();
+    let r = d.path();
+    let t0 = Instant::now();
+    let mut s = shared(r);
+    process_event(&mut s, create(&r.join("data.bin")), t0);
+    assert!(!s.debouncer.is_pending());
+    fs::write(r.join(".gitignore"), "*.log\ntarget/\n*.bin\n").unwrap();
+    process_event(
+        &mut s,
+        ev(EventKind::Modify(ModifyKind::Any), &r.join(".gitignore")),
+        t0,
+    );
+    assert!(s.debouncer.is_pending());
+    assert!(s.debouncer.poll(t0 + WAIT));
+    // The new rule is in effect.
+    process_event(&mut s, create(&r.join("data.bin")), t0 + WAIT);
+    assert!(s.debouncer.is_pending());
+}
+
+#[test]
+fn rescan_notice_and_errors_count_as_changes() {
+    let d = repo();
+    let t0 = Instant::now();
+    let mut s = shared(d.path());
+    let rescan = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+    process_event(&mut s, Ok(rescan), t0);
+    assert!(s.debouncer.is_pending());
+    assert!(s.debouncer.poll(t0 + WAIT));
+    assert!(s.debouncer.take_rescan_needed());
+
+    process_event(
+        &mut s,
+        Err(notify::Error::generic("backend failed")),
+        t0 + WAIT,
+    );
+    assert!(s.debouncer.is_pending());
+    assert!(s.debouncer.take_rescan_needed());
+}
+
+// ------------------------------------------------------------- manager
+
+fn setting(root: &Path) -> BackupSetting {
+    let mut s = BackupSetting::new(root, root.join("dest-not-used"));
+    s.first_run_done = true;
+    s.watch = true;
+    s.global_excludes_off();
+    s
+}
+
+trait NoGlobal {
+    fn global_excludes_off(&mut self);
+}
+impl NoGlobal for BackupSetting {
+    fn global_excludes_off(&mut self) {
+        // Keep the test independent of the developer's global gitignore.
+        self.exclude_global_ignored = true;
+    }
+}
+
+#[test]
+fn sync_starts_stops_and_restarts() {
+    let d = repo();
+    let mut m = WatchManager::new();
+    let mut s = setting(d.path());
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.is_watching(s.id));
+
+    // Same config: kept (pending state survives).
+    m.retrigger(s.id, Instant::now());
+    assert!(m.next_deadline().is_some());
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.next_deadline().is_some());
+
+    // Changed delay: restarted (pending state dropped).
+    s.watch_delay_minutes = 10;
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.next_deadline().is_none());
+
+    // Off, or not active: stopped.
+    s.watch = false;
+    m.sync(std::slice::from_ref(&s));
+    assert!(!m.is_watching(s.id));
+    s.watch = true;
+    s.first_run_done = false;
+    m.sync(std::slice::from_ref(&s));
+    assert!(!m.is_watching(s.id));
+}
+
+#[test]
+fn sync_reports_unwatchable_settings() {
+    let d = tempfile::tempdir().unwrap(); // not a Git repository
+    let mut m = WatchManager::new();
+    let s = setting(d.path());
+    let failed = m.sync(std::slice::from_ref(&s));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, s.id);
+    assert!(!m.is_watching(s.id));
+    let missing = setting(&d.path().join("gone"));
+    assert_eq!(m.sync(std::slice::from_ref(&missing)).len(), 1);
+}
+
+/// Real OS notifications. Windows (ReadDirectoryChangesW) is reliable here;
+/// FSEvents on macOS delivers with a latency of a fraction of a second, so
+/// the timeout is generous. If this ever proves flaky on a CI runner, mark it
+/// `#[ignore]`; the filtering and debounce logic is covered above without
+/// the OS.
+#[test]
+fn os_smoke_test_sees_a_new_ignored_file() {
+    let d = repo();
+    let r = d.path();
+    let s = setting(r);
+    let mut m = WatchManager::new();
+    m.start_with_wait(&s, Duration::from_millis(300)).unwrap();
+
+    // A tracked file first: must not trigger.
+    fs::write(r.join("main.rs"), "fn main() {}").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(m.poll(Instant::now()).is_empty());
+
+    // (Not `*.log` / `target/`: the default presets exclude those.)
+    fs::write(r.join("scratch.dat"), "x").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut seen = Vec::new();
+    while Instant::now() < deadline && seen.is_empty() {
+        std::thread::sleep(Duration::from_millis(100));
+        seen = m.poll(Instant::now());
+    }
+    assert_eq!(seen.len(), 1, "no event within the timeout");
+    assert_eq!(seen[0].setting_id, s.id);
+    // One burst, one due.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(m.poll(Instant::now()).is_empty());
+}
+
+// ------------------------------------------------- review regressions
+
+fn is_pending(s: &Shared) -> bool {
+    s.debouncer.is_pending()
+}
+
+#[test]
+fn renamed_moved_or_deleted_folders_with_ignored_files_count() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::create_dir(r.join(".git")).unwrap();
+    fs::write(r.join(".gitignore"), ".env\n").unwrap();
+    fs::create_dir_all(r.join("config-old")).unwrap();
+    fs::write(r.join("config-old/.env"), "X=1").unwrap();
+    let t0 = Instant::now();
+    let rename = |mode| EventKind::Modify(ModifyKind::Name(mode));
+    let to = rename(notify::event::RenameMode::To);
+    let from = rename(notify::event::RenameMode::From);
+
+    // The new name exists as a folder (it holds `.env`).
+    let mut s = shared(r);
+    process_event(&mut s, ev(to, &r.join("config-old")), t0);
+    assert!(is_pending(&s));
+    // The old name is gone and has no extension: it may have been a folder.
+    let mut s = shared(r);
+    process_event(&mut s, ev(from, &r.join("config")), t0);
+    assert!(is_pending(&s));
+    // A renamed or deleted tracked *file* (an editor's save-by-rename) does not.
+    let mut s = shared(r);
+    process_event(&mut s, ev(from, &r.join("main.rs")), t0);
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Any), &r.join("src/lib.rs")),
+        t0,
+    );
+    assert!(!is_pending(&s));
+    // A removed folder, and a removed path of unknown kind without extension.
+    let mut s = shared(r);
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Folder), &r.join("old.d")),
+        t0,
+    );
+    assert!(is_pending(&s));
+    let mut s = shared(r);
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Any), &r.join("config")),
+        t0,
+    );
+    assert!(is_pending(&s));
+    // A new folder.
+    let mut s = shared(r);
+    fs::create_dir(r.join("fresh")).unwrap();
+    process_event(
+        &mut s,
+        ev(EventKind::Create(CreateKind::Folder), &r.join("fresh")),
+        t0,
+    );
+    assert!(is_pending(&s));
+    // Not inside `.git/` or the reserved folder.
+    let mut s = shared(r);
+    fs::create_dir_all(r.join(".git/refs/heads")).unwrap();
+    process_event(
+        &mut s,
+        ev(
+            EventKind::Create(CreateKind::Folder),
+            &r.join(".git/refs/heads"),
+        ),
+        t0,
+    );
+    process_event(
+        &mut s,
+        ev(
+            EventKind::Remove(RemoveKind::Folder),
+            &r.join(".gitignored-backup"),
+        ),
+        t0,
+    );
+    assert!(!is_pending(&s));
+}
+
+#[test]
+fn a_moved_in_folder_can_bring_a_gitignore() {
+    let d = repo();
+    let r = d.path();
+    let t0 = Instant::now();
+    let mut s = shared(r);
+    fs::create_dir(r.join("lib")).unwrap();
+    // The matcher has looked at `lib` (no .gitignore there yet).
+    process_event(&mut s, create(&r.join("lib/a.x")), t0);
+    assert!(!is_pending(&s));
+    fs::write(r.join("lib/.gitignore"), "*.x\n").unwrap();
+    process_event(
+        &mut s,
+        ev(
+            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
+            &r.join("lib"),
+        ),
+        t0,
+    );
+    assert!(is_pending(&s));
+    assert!(s.debouncer.poll(t0 + WAIT));
+    process_event(&mut s, create(&r.join("lib/a.x")), t0 + WAIT);
+    assert!(is_pending(&s));
+}
+
+#[test]
+fn errors_and_a_vanished_root_kill_the_watch() {
+    let d = repo();
+    let r = d.path();
+    let t0 = Instant::now();
+    let mut s = shared(r);
+    process_event(&mut s, Err(notify::Error::generic("lost")), t0);
+    assert!(s.dead && is_pending(&s));
+
+    for kind in [
+        EventKind::Remove(RemoveKind::Folder),
+        EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)),
+    ] {
+        let mut s = shared(r);
+        process_event(&mut s, ev(kind, r), t0);
+        assert!(s.dead && is_pending(&s), "{kind:?}");
+    }
+    // A change of the root's own metadata is not death.
+    let mut s = shared(r);
+    process_event(&mut s, ev(EventKind::Modify(ModifyKind::Any), r), t0);
+    assert!(!s.dead);
+}
+
+#[test]
+fn sync_restarts_a_dead_watch_and_poll_reports_it() {
+    let d = repo();
+    let mut m = WatchManager::new();
+    let s = setting(d.path());
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.dead().is_empty());
+    {
+        let w = m.watches.get(&s.id).unwrap();
+        process_event(
+            &mut lock(&w.shared),
+            Err(notify::Error::generic("lost")),
+            Instant::now(),
+        );
+    }
+    assert_eq!(m.dead(), vec![s.id]);
+    // Reported when due, with the flag.
+    let due = m.poll(Instant::now() + Duration::from_secs(10_000));
+    assert_eq!(due.len(), 1);
+    assert!(due[0].dead && due[0].rescan_needed);
+    // sync restarts it and keeps one pending change.
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.dead().is_empty());
+    assert!(m.next_deadline().is_some());
+    // A dead watch whose restart fails stays registered for the next try.
+    {
+        let w = m.watches.get(&s.id).unwrap();
+        lock(&w.shared).dead = true;
+    }
+    let mut gone = s.clone();
+    gone.target_folder = d.path().join("gone");
+    assert_eq!(m.sync(std::slice::from_ref(&gone)).len(), 1);
+    assert!(m.is_watching(s.id));
+}
+
+#[test]
+fn info_exclude_is_polled_for_linked_worktrees() {
+    let d = repo();
+    let r = d.path();
+    let mut s = shared(r);
+    assert!(!s.matcher.reload_if_info_exclude_changed());
+    fs::create_dir_all(r.join(".git/info")).unwrap();
+    fs::write(r.join(".git/info/exclude"), "secret.txt\n").unwrap();
+    assert!(s.matcher.reload_if_info_exclude_changed());
+    assert!(!s.matcher.reload_if_info_exclude_changed());
+    assert_eq!(
+        s.matcher.classify(&r.join("secret.txt"), Some(false)),
+        PathClass::Relevant
+    );
+}
+
+#[test]
+fn should_retrigger_only_for_runs_that_did_not_happen() {
+    use crate::logger::LogStatus;
+    use crate::runner::{AttentionFlags, OutcomeReason, SettingUpdate};
+    let st = setting(Path::new("/t"));
+    let outcome = |reason: Option<OutcomeReason>| RunOutcome {
+        setting_id: st.id,
+        setting_name: st.name.clone(),
+        run_id: String::new(),
+        trigger: crate::planner::Trigger::Watch,
+        status: LogStatus::Skipped,
+        reason,
+        detail: None,
+        started_at: time::OffsetDateTime::UNIX_EPOCH,
+        ended_at: time::OffsetDateTime::UNIX_EPOCH,
+        plan: None,
+        report: None,
+        attention: AttentionFlags::default(),
+        setting_update: SettingUpdate::for_setting(&st),
+        local_log: None,
+        dest_log: None,
+        log_errors: Vec::new(),
+    };
+    for r in [
+        OutcomeReason::DestinationUnreachable,
+        OutcomeReason::LockBusy,
+        OutcomeReason::PreviousRunActive,
+        OutcomeReason::Paused,
+    ] {
+        assert!(should_retrigger(&outcome(Some(r))));
+    }
+    for r in [
+        None,
+        Some(OutcomeReason::TooManyDeletions),
+        Some(OutcomeReason::Disabled),
+        Some(OutcomeReason::CopierFatal),
+    ] {
+        assert!(!should_retrigger(&outcome(r)));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_short_names_in_events_are_resolved() {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    let d = repo();
+    let r = d.path();
+    let long_dir = r.join("a_rather_long_directory_name");
+    fs::create_dir(&long_dir).unwrap();
+    fs::write(long_dir.join("some_long_file_name.dat"), "x").unwrap();
+    let wide: Vec<u16> = long_dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), 1024) } as usize;
+    if n == 0 || n >= 1024 {
+        return; // 8.3 names are disabled on this volume
+    }
+    let short = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+    if !short.to_string_lossy().contains('~') {
+        return;
+    }
+    assert_eq!(
+        long_path(&short.join("some_long_file_name.dat")).file_name(),
+        Some(std::ffi::OsStr::new("some_long_file_name.dat"))
+    );
+    // The same through an event, with the root also given in short form.
+    let mut s = shared(r);
+    process_event(
+        &mut s,
+        create(&short.join("some_long_file_name.dat")),
+        Instant::now(),
+    );
+    assert!(is_pending(&s));
+    // A deleted file below a short-named folder resolves its existing part.
+    let resolved = long_path(&short.join("gone.dat"));
+    assert!(resolved.ends_with("a_rather_long_directory_name\\gone.dat"));
+}

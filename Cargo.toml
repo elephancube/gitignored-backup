@@ -1,0 +1,34 @@
+[workspace]
+members = ["crates/core", "src-tauri"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/elephancube/gitignored-backup"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# scrypt (identity wrapping, spec 11.13) is ~50x slower unoptimized, which
+# makes one key derivation take many seconds in debug builds and tests.
+# Optimize just the crypto primitives in dev/test builds.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3

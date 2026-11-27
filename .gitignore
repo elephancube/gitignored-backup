@@ -1,0 +1,30 @@
+# Local-only documents (not published)
+doc_local/
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Build output
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Test output / local verification data
+test-output/
+tmp/
+*.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Rust / Tauri
+/target/
+src-tauri/target/
+*.tsbuildinfo
