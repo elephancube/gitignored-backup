@@ -17,7 +17,6 @@
 //! which says whether the repository set really changed (only then is it a
 //! change worth a run).
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -45,7 +44,6 @@ struct Repo {
 pub struct RepoSet {
     generation: u64,
     repos: Vec<Repo>,
-    outside_dirs: HashSet<String>,
 }
 
 /// Inputs of a rediscovery, taken from a [`TargetMatcher`] under its lock
@@ -70,8 +68,6 @@ pub struct TargetMatcher {
     options: ScanOptions,
     /// Deepest first.
     repos: Vec<Repo>,
-    /// Folders outside every repository at the last discovery (NFC).
-    outside_dirs: HashSet<String>,
     exclusions: Vec<Patterns>,
     requested: u64,
     done: u64,
@@ -95,10 +91,7 @@ fn nfc_join(comps: &[String]) -> String {
 }
 
 fn build(target: &Path, options: &ScanOptions, generation: u64) -> Result<RepoSet, ScanError> {
-    let Discovered {
-        repos: found,
-        outside_dirs,
-    } = discover_repos(target, options)?;
+    let Discovered { repos: found, .. } = discover_repos(target, options)?;
     let mut repos = Vec::new();
     for r in found {
         let comps: Vec<String> = match r.source_path.strip_prefix(target) {
@@ -128,11 +121,7 @@ fn build(target: &Path, options: &ScanOptions, generation: u64) -> Result<RepoSe
         }
     }
     repos.sort_by_key(|r| std::cmp::Reverse(r.comps.len()));
-    Ok(RepoSet {
-        generation,
-        repos,
-        outside_dirs: outside_dirs.into_iter().collect(),
-    })
+    Ok(RepoSet { generation, repos })
 }
 
 impl TargetMatcher {
@@ -168,7 +157,6 @@ impl TargetMatcher {
             roots,
             options: options.clone(),
             repos: Vec::new(),
-            outside_dirs: HashSet::new(),
             exclusions,
             requested: 0,
             done: 0,
@@ -191,7 +179,6 @@ impl TargetMatcher {
     pub fn apply(&mut self, set: RepoSet) -> bool {
         let old = self.repo_paths();
         self.repos = set.repos;
-        self.outside_dirs = set.outside_dirs;
         self.done = self.done.max(set.generation);
         old != self.repo_paths()
     }
@@ -333,13 +320,24 @@ impl TargetMatcher {
             None => true,
         }
     }
+    fn is_valid_repo(&self, comps: &[String]) -> bool {
+        matches!(
+            git::inspect_dot_git(&self.abs_of(comps)),
+            DotGit::Repo { .. }
+        )
+    }
 
-    /// Whether the creation, removal or rename of `path` may change the
-    /// repository list: it is a `.git` entry in a folder that may hold a
-    /// repository, or the `HEAD` written into the `.git` of a folder that
-    /// is not a known repository but is now a valid one. The watcher asks
-    /// only for such events (a modified `.git` of a known repository, or a
-    /// `HEAD` rewritten by Git, is routine).
+    /// Whether the creation, removal or rename of `path` changes the
+    /// repository list: it is a `.git` entry (or the `HEAD` that `git init`
+    /// writes into one) of a folder that may hold a repository, and the
+    /// list disagrees with the disk: a valid repository that is not listed,
+    /// or a listed one whose `.git` is gone or no longer valid.
+    ///
+    /// The answer depends on the state on disk, not on the event alone, so
+    /// late, repeated or coalesced OS events (FSEvents keeps the "created"
+    /// flag on later events of a path) for a repository that a rediscovery
+    /// has already taken into account never ask again; nor do routine
+    /// changes in the `.git` of a known repository.
     pub fn is_repo_marker(&mut self, path: &Path) -> bool {
         let Some(comps) = self.components(path) else {
             return false;
@@ -353,13 +351,7 @@ impl TargetMatcher {
         if !leaf && !head {
             return false;
         }
-        if head
-            && (self.is_known_repo(&parent)
-                || !matches!(
-                    git::inspect_dot_git(&self.abs_of(&parent)),
-                    DotGit::Repo { .. }
-                ))
-        {
+        if self.is_known_repo(&parent) == self.is_valid_repo(&parent) {
             return false;
         }
         self.may_hold_repo(&parent)
@@ -384,42 +376,65 @@ impl TargetMatcher {
         }
     }
 
-    /// A valid repository that is not in the list, at `comps` or between it
-    /// and the repository holding it (a repository moved in by a rename),
-    /// or (bounded probe) somewhere below `comps`.
-    fn brings_unknown_repo(&self, comps: &[String], owner_len: usize) -> bool {
+    /// A listed repository at or below `comps` that is no longer a valid
+    /// repository on disk (removed, moved away, `.git` gone).
+    fn stale_at_or_below(&self, comps: &[String]) -> bool {
+        self.repos.iter().any(|r| {
+            r.comps.len() >= comps.len()
+                && comps.iter().zip(&r.comps).all(|(a, b)| same(a, b))
+                && !self.is_valid_repo(&r.comps)
+        })
+    }
+
+    /// A valid repository that is not listed, between the repository that
+    /// holds `comps` and `comps` itself (a repository moved in by one
+    /// rename), or below `comps` (a bounded probe that skips the backup
+    /// exclusions, `.git` folders and links, like discovery). Too large to
+    /// probe here: true (the rediscovery decides).
+    fn unknown_at_or_below(&self, comps: &[String], owner_len: usize) -> bool {
         for n in (owner_len + 1)..=comps.len() {
             let c = &comps[..n];
-            if !self.is_known_repo(c)
-                && matches!(git::inspect_dot_git(&self.abs_of(c)), DotGit::Repo { .. })
-            {
+            if !self.is_known_repo(c) && self.is_valid_repo(c) {
                 return true;
             }
         }
-        // A folder that holds repositories further down.
-        let top = self.abs_of(comps);
-        let mut stack = vec![top.clone()];
+        let mut stack: Vec<Vec<String>> = vec![comps.to_vec()];
         let mut seen = 0usize;
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
+            let Ok(rd) = fs::read_dir(self.abs_of(&dir)) else {
+                continue;
+            };
+            let mut has_git = false;
+            let mut children = Vec::new();
             for ent in rd.flatten() {
                 seen += 1;
                 if seen > PROBE_MAX_ENTRIES {
-                    // Too big to probe here: let the rediscovery decide.
                     return true;
+                }
+                let name = ent.file_name();
+                if name.eq_ignore_ascii_case(".git") {
+                    has_git = true;
+                    continue;
                 }
                 let Ok(ft) = ent.file_type() else { continue };
                 if !ft.is_dir() || ft.is_symlink() {
                     continue;
                 }
-                if ent.file_name().eq_ignore_ascii_case(".git") {
-                    if dir != top && matches!(git::inspect_dot_git(&dir), DotGit::Repo { .. }) {
-                        return true;
-                    }
-                    continue;
+                let Some(name) = name.to_str() else { continue };
+                let mut c = dir.clone();
+                c.push(name.to_string());
+                if !self.excluded(&c) {
+                    children.push(c);
                 }
-                stack.push(ent.path());
             }
+            if dir.len() > comps.len()
+                && has_git
+                && !self.is_known_repo(&dir)
+                && self.is_valid_repo(&dir)
+            {
+                return true;
+            }
+            stack.extend(children);
         }
         false
     }
@@ -429,11 +444,12 @@ impl TargetMatcher {
     /// counts as a change for the repository holding it (it may hold
     /// ignored files no event names; a moved-in folder can bring a
     /// `.gitignore`). Separately, a rediscovery is requested when the
-    /// repository list may change: the folder is or holds a known
-    /// repository, it is (or brings) a valid repository that is not in the
-    /// list, or it lies outside every repository (a new folder, or one seen
-    /// at the last discovery that vanished). The reserved
-    /// `.gitignored-backup` folder and `.git` folders never matter.
+    /// repository list disagrees with the disk there: a listed repository
+    /// at or below it is gone, or an existing folder is or brings a valid
+    /// repository that is not listed. Like [`is_repo_marker`]
+    /// (Self::is_repo_marker) this depends on the disk, so late events for
+    /// folders a rediscovery has already seen do not ask again. The
+    /// reserved `.gitignored-backup` folder and `.git` folders never matter.
     pub fn folder_changed(&mut self, path: &Path, is_dir: Option<bool>) -> bool {
         let Some(comps) = self.components(path) else {
             return false;
@@ -444,40 +460,27 @@ impl TargetMatcher {
         if comps.iter().any(|c| is_dot_git(c)) || first.eq_ignore_ascii_case(RESERVED_DIR_NAME) {
             return false;
         }
+        let owner = self.owner(&comps);
+        let owner_len = owner.map_or(0, |i| self.repos[i].comps.len());
+        let stale = self.stale_at_or_below(&comps);
+        let unknown = is_dir == Some(true)
+            && self.may_hold_repo(&comps[..comps.len() - 1])
+            && !self.excluded(&comps)
+            && self.unknown_at_or_below(&comps, owner_len);
+        if stale || unknown {
+            self.request_rediscovery();
+        }
         let holds_repo = self.repos.iter().any(|r| {
             r.comps.len() >= comps.len() && comps.iter().zip(&r.comps).all(|(a, b)| same(a, b))
         });
-        if holds_repo {
-            self.request_rediscovery();
-            return false;
-        }
-        match self.owner(&comps) {
-            Some(i) => {
-                let owner_len = self.repos[i].comps.len();
-                if is_dir == Some(true)
-                    && self.may_hold_repo(&comps[..comps.len() - 1])
-                    && !self.excluded(&comps)
-                    && self.brings_unknown_repo(&comps, owner_len)
-                {
-                    self.request_rediscovery();
-                }
+        match owner {
+            Some(i) if !holds_repo => {
                 let p = self.repo_path(i, &comps);
                 self.repos[i].matcher.in_scope(&p, is_dir.unwrap_or(true))
             }
-            None => {
-                // Outside every repository: only the repository list can
-                // change. A removal of unknown kind counts only for a
-                // folder seen at the last discovery.
-                let relevant = match is_dir {
-                    Some(true) => !self.excluded(&comps),
-                    Some(false) => false,
-                    None => self.outside_dirs.contains(&nfc_join(&comps)),
-                };
-                if relevant {
-                    self.request_rediscovery();
-                }
-                false
-            }
+            // Outside every repository, or (at) a repository root: only the
+            // repository list can change, handled above.
+            _ => false,
         }
     }
 }

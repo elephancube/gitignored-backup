@@ -771,25 +771,32 @@ fn a_repository_moved_into_a_repository_is_found() {
 }
 
 #[test]
-fn unknown_kind_removals_outside_repositories_need_a_known_folder() {
+fn removals_request_rediscovery_only_when_a_listed_repository_is_gone() {
     let d = tempfile::tempdir().unwrap();
     let t = d.path();
     fake_repo(&t.join("r"), "*.env\n");
     fs::create_dir_all(t.join("group/sub")).unwrap();
     let t0 = Instant::now();
     let mut s = shared(t);
-    // A removed path of unknown kind that was never a folder we saw.
+    // A removed path of unknown kind, and a removed folder that held no
+    // repository: the list is still right.
     process_event(
         &mut s,
         ev(EventKind::Remove(RemoveKind::Any), &t.join("README")),
         t0,
     );
-    assert!(!s.matcher.needs_rediscovery());
-    // A known folder outside the repositories vanished.
     fs::remove_dir_all(t.join("group")).unwrap();
     process_event(
         &mut s,
         ev(EventKind::Remove(RemoveKind::Any), &t.join("group")),
+        t0,
+    );
+    assert!(!s.matcher.needs_rediscovery());
+    // A removed folder that held a listed repository.
+    fs::remove_dir_all(t.join("r")).unwrap();
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Any), &t.join("r")),
         t0,
     );
     assert!(s.matcher.needs_rediscovery());
@@ -802,7 +809,9 @@ fn rediscovery_runs_outside_the_locks_rate_limited() {
     let t = d.path();
     let mut m = WatchManager::new();
     let s = setting(t);
-    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    // No OS watcher: only the events below arrive (CI runners delivered
+    // the real `q/...` creation events late, after the rediscovery).
+    m.start_unwatched(&s, WAIT).unwrap();
     let t0 = Instant::now();
     let mark = |m: &WatchManager, p: &Path| {
         let w = m.watches.get(&s.id).unwrap();
@@ -835,10 +844,51 @@ fn rediscovery_runs_outside_the_locks_rate_limited() {
     assert!(m.rediscovery_jobs(t0 + Duration::from_secs(10)).is_empty());
     let jobs = m.rediscovery_jobs(t0 + REDISCOVERY_INTERVAL);
     assert_eq!(jobs.len(), 1);
-    for j in jobs {
-        j.run(t0 + REDISCOVERY_INTERVAL);
+    // The jobs own what they need: they run on another thread while the
+    // manager is not touched (outside its lock and the watch's lock).
+    std::thread::spawn(move || {
+        for j in jobs {
+            j.run(t0 + REDISCOVERY_INTERVAL);
+        }
+    })
+    .join()
+    .unwrap();
+    {
+        let w = m.watches.get(&s.id).unwrap();
+        assert_eq!(lock(&w.shared).matcher.repo_count(), 2);
     }
+    // Late copies of the same events change nothing: no new request.
+    mark(&m, &t.join("q/.git"));
+    mark(&m, &t.join("q/.git/HEAD"));
+    mark(&m, &t.join("q"));
     assert!(m.rediscovery_jobs(t0 + REDISCOVERY_INTERVAL * 3).is_empty());
+}
+
+/// Events a rediscovery already accounts for (late, repeated, or coalesced
+/// by the OS) never ask again, so a busy repository cannot cause a
+/// rediscovery every 30 seconds.
+#[test]
+fn events_already_accounted_for_do_not_request_rediscovery() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("group/a"), "*.env\n");
+    fake_repo(&t.join("b"), "*.env\n");
+    let t0 = Instant::now();
+    let mut s = shared(t);
+    assert_eq!(s.matcher.repo_count(), 2);
+    let renamed = EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Any));
+    for (kind, p) in [
+        (EventKind::Create(CreateKind::Folder), "group"),
+        (EventKind::Create(CreateKind::Folder), "group/a"),
+        (EventKind::Create(CreateKind::Folder), "group/a/.git"),
+        (EventKind::Create(CreateKind::File), "group/a/.git/HEAD"),
+        (renamed, "b"),
+        (renamed, "b/.git"),
+        (EventKind::Create(CreateKind::Folder), "b/src"),
+    ] {
+        process_event(&mut s, ev(kind, &join_rel(t, p)), t0);
+        assert!(!s.matcher.needs_rediscovery(), "{p}");
+    }
 }
 
 #[test]

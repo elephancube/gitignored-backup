@@ -133,8 +133,9 @@ struct WatchConfig {
 }
 
 struct Watch {
-    // Dropping the watcher stops it.
-    _watcher: RecommendedWatcher,
+    // Dropping the watcher stops it. `None` only in tests (events are fed
+    // by hand).
+    _watcher: Option<RecommendedWatcher>,
     shared: Arc<Mutex<Shared>>,
     config: WatchConfig,
 }
@@ -351,7 +352,37 @@ impl WatchManager {
         self.watches.insert(
             setting.id,
             Watch {
-                _watcher: watcher,
+                _watcher: Some(watcher),
+                shared,
+                config: WatchConfig {
+                    target: setting.target_folder.clone(),
+                    options,
+                    wait,
+                },
+            },
+        );
+        Ok(())
+    }
+
+    /// A watch without an OS watcher: tests feed events with
+    /// `process_event`, so nothing arrives behind their back.
+    #[cfg(test)]
+    pub(crate) fn start_unwatched(
+        &mut self,
+        setting: &BackupSetting,
+        wait: Duration,
+    ) -> Result<(), WatchError> {
+        let options = setting.scan_options();
+        let shared = Arc::new(Mutex::new(Shared {
+            matcher: TargetMatcher::new(&setting.target_folder, &options)?,
+            debouncer: Debouncer::new(wait),
+            dead: false,
+            last_rediscovery: None,
+        }));
+        self.watches.insert(
+            setting.id,
+            Watch {
+                _watcher: None,
                 shared,
                 config: WatchConfig {
                     target: setting.target_folder.clone(),
