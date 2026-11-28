@@ -14,7 +14,8 @@ First release. v1.0 is distributed through GitHub Releases only and is not code-
 
 - Backup of the files ignored by Git, keeping the folder structure: nested `.gitignore` files, negation patterns, `.git/info/exclude` and the global ignore file.
 - Multiple backup settings, each with its own target folder, destination, mode, schedule and exclusions.
-- The target folder can be a single repository or any folder holding repositories (for example `~/dev`): every Git repository inside it, also nested ones, is found and backed up with its own rules in one setting. In Sync mode the files of a repository that vanished, has no `.gitignore` or no ignored files, or had scan warnings are kept; a target with no repository fails the run and deletes nothing.
+- The target folder can be a single repository or any folder holding repositories (for example `~/dev`): every Git repository inside it, also nested ones, is found and backed up with its own rules in one setting. In Sync mode the files of a repository that vanished, has no `.gitignore` or no ignored files, or had scan warnings are kept; a target with no repository fails the run and deletes nothing. A repository that is no longer found can be forgotten from the preview so that its backed-up files follow the normal rules again.
+- For a target that is a repository holding nested repositories (submodules, clones inside it), the ignored files of the nested repositories are now backed up too, each with its own rules; before, nested repositories were skipped.
 - Two backup modes: Overwrite only (default) and Sync. Sync never deletes for real: files gone from the source are moved aside to `deleted/`, nothing is moved when the target is missing or empty, and a run that would move aside more than 30% asks for confirmation.
 - Previous versions of overwritten files kept in `versions/` (5 generations by default).
 - Change detection by modified time and size, or by hash.
