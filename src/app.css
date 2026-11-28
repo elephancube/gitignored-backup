@@ -396,6 +396,7 @@ table.list th.num {
 .field {
   display: grid;
   gap: 4px;
+  align-content: start;
   margin-bottom: 14px;
 }
 .field > label,
