@@ -61,6 +61,7 @@ fn plan() -> Plan {
         mode: Mode::Overwrite,
         compare: Compare::MtimeSize,
         first_run: false,
+        repos: Vec::new(),
         actions: vec![
             action(Op::Add, ".env", 1229, ActionReason::New),
             action(

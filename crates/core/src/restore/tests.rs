@@ -1866,3 +1866,68 @@ fn restore_temp_names() {
         "..0123456789abcdef0123456789abcdef.restore.gbtmp"
     ));
 }
+
+// ------------------------------------------------- several repositories
+
+fn fake_repo_at(dir: &Path, gitignore: &str) {
+    let g = dir.join(".git");
+    fs::create_dir_all(g.join("objects")).unwrap();
+    fs::create_dir_all(g.join("refs")).unwrap();
+    fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(dir.join(".gitignore"), gitignore).unwrap();
+}
+
+/// A target folder (not a repository) with two repositories, one nested in
+/// the other: the backup restores into the same layout, the kept-aside
+/// check uses each repository's rules, and `.git` stays off limits at
+/// every depth.
+#[test]
+fn restore_into_a_target_with_several_repositories() {
+    let mut b = Bk::new("");
+    fs::remove_dir(b.src.path().join(".git")).unwrap();
+    fs::remove_file(b.src.path().join(".gitignore")).unwrap();
+    fake_repo_at(&b.src.path().join("web"), "*.env\n");
+    fake_repo_at(&b.src.path().join("web/vendor/lib"), "*.pem\n");
+    b.write_src("web/.env", b"W=1", T0);
+    b.write_src("web/vendor/lib/key.pem", b"KEY", T0);
+    b.backup(Mode::Overwrite, 0);
+    let opened = b.open();
+    assert_eq!(opened.files.len(), 2);
+
+    // A fresh machine: both repositories cloned again, files missing, one
+    // local file in the way.
+    let t = tempfile::tempdir().unwrap();
+    fake_repo_at(&t.path().join("web"), "*.env\n");
+    fake_repo_at(&t.path().join("web/vendor/lib"), "*.pem\n");
+    write_at(t.path(), "web/vendor/lib/key.pem", b"LOCAL");
+    let plan = plan_restore(
+        &opened,
+        &Selection::All,
+        t.path(),
+        RestoreConflict::Overwrite,
+        None,
+    )
+    .unwrap();
+    let r = run(&opened, &plan);
+    assert_eq!(r.status, RestoreStatus::Success, "{r:?}");
+    assert_eq!(read(t.path(), "web/.env"), b"W=1");
+    assert_eq!(read(t.path(), "web/vendor/lib/key.pem"), b"KEY");
+    // The kept-aside copy matches the nested repository's `*.pem`.
+    let kept = format!("web/vendor/lib/key.before-restore-{KEPT_STAMP}.pem");
+    assert_eq!(read(t.path(), &kept), b"LOCAL");
+    assert!(
+        !r.warnings
+            .iter()
+            .any(|w| matches!(w, RestoreWarning::KeptFileNotIgnored { .. })),
+        "{:?}",
+        r.warnings
+    );
+    // `.git` of a nested repository is refused like the top one.
+    for bad in [
+        "web/.git/hooks/post-checkout",
+        "web/vendor/lib/.git/config",
+        "web/vendor/lib/GIT~1/hooks/x",
+    ] {
+        assert!(validate_target_name(bad).is_err(), "{bad:?}");
+    }
+}

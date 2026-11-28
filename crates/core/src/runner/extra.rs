@@ -441,6 +441,7 @@ fn orphan_plan(
             holds: cleanup.holds.clone(),
             count: actions.len(),
             protected: cleanup.protected.clone(),
+            held_repos: cleanup.held_repos.clone(),
             ..Default::default()
         },
         actions,
@@ -451,6 +452,8 @@ fn orphan_plan(
         notes: Vec::new(),
         new_secrets: Vec::new(),
         version_generations: setting.version_generations.max(1),
+        // A cleanup does not change the manifest's repository list.
+        repos: Vec::new(),
         empty_dirs: scan
             .entries
             .iter()

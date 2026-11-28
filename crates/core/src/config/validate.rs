@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::paths::{CASE_INSENSITIVE, Resolved, Within, is_drive_relative};
 use super::types::{AppSettings, BackupSetting, Config, Schedule};
 use crate::dest::validate_project_name;
-use crate::scanner::{validate_patterns, validate_root};
+use crate::scanner::{ScanError, has_repository, validate_patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,16 +76,20 @@ pub enum IssueKind {
     #[error("log retention must be at least 1 day")]
     LogRetentionZero,
     /// Warning only: the target may be temporarily unavailable.
-    #[error("the target folder is not usable as a Git repository root: {message}")]
-    TargetNotRepoRoot { message: String },
+    #[error("the target folder cannot be used: {message}")]
+    TargetUnavailable { message: String },
+    /// Warning only (11.2): no Git repository was found in the target
+    /// folder yet. A run fails until one exists.
+    #[error("no Git repositories found yet in the target folder")]
+    NoRepositoriesFound,
 }
 
 impl IssueKind {
     pub fn severity(&self) -> Severity {
         match self {
-            IssueKind::TargetNotRepoRoot { .. } | IssueKind::ContainmentUncertain => {
-                Severity::Warning
-            }
+            IssueKind::TargetUnavailable { .. }
+            | IssueKind::NoRepositoriesFound
+            | IssueKind::ContainmentUncertain => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -273,13 +277,16 @@ impl BackupSetting {
     }
 
     /// Optional, separate check (the folder may be temporarily absent, so the
-    /// result is a warning): the target must be a Git repository root.
+    /// result is a warning): the target folder exists and holds at least one
+    /// Git repository (itself or a folder below it, 11.2). Invalid patterns
+    /// are reported by [`BackupSetting::validate`].
     pub fn check_target(&self) -> Vec<ConfigIssue> {
-        match validate_root(&self.target_folder) {
-            Ok(()) => Vec::new(),
+        match has_repository(&self.target_folder, &self.scan_options()) {
+            Ok(true) | Err(ScanError::InvalidPattern { .. }) => Vec::new(),
+            Ok(false) => vec![issue(self, IssueKind::NoRepositoriesFound)],
             Err(e) => vec![issue(
                 self,
-                IssueKind::TargetNotRepoRoot {
+                IssueKind::TargetUnavailable {
                     message: e.to_string(),
                 },
             )],

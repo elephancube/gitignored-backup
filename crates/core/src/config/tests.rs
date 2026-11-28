@@ -630,18 +630,27 @@ fn bad_patterns_are_reported() {
 }
 
 #[test]
-fn target_repo_root_check_is_a_separate_warning() {
+fn target_check_is_a_separate_warning() {
     let dir = tmp();
     let mut s = setting_in(dir.path(), "app");
-    // Not a repo root.
+    // A folder without any repository: a warning, not an error (11.2).
     s.target_folder = mkdir(dir.path(), "plain");
     assert!(s.validate().is_empty());
     let w = s.check_target();
     assert_eq!(w.len(), 1);
+    assert_eq!(w[0].kind, IssueKind::NoRepositoriesFound);
     assert_eq!(w[0].severity(), Severity::Warning);
+    // Any folder holding a repository below it is fine.
+    let g = mkdir(dir.path(), "plain/deep/repo/.git");
+    std::fs::create_dir_all(g.join("objects")).unwrap();
+    std::fs::create_dir_all(g.join("refs")).unwrap();
+    std::fs::write(g.join("HEAD"), "ref: refs/heads/main").unwrap();
+    assert!(s.check_target().is_empty(), "{:?}", s.check_target());
     // Absent folder: also just a warning.
     s.target_folder = dir.path().join("gone");
-    assert_eq!(s.check_target()[0].severity(), Severity::Warning);
+    let w = s.check_target();
+    assert!(matches!(w[0].kind, IssueKind::TargetUnavailable { .. }));
+    assert_eq!(w[0].severity(), Severity::Warning);
     assert!(s.validate().is_empty());
     assert_eq!(IssueKind::EmptyName.severity(), Severity::Error);
 }
@@ -901,9 +910,10 @@ fn every_issue_kind_serializes() {
         IssueKind::HourOutOfRange { value: 24 },
         IssueKind::ZeroValue { field: "f" },
         IssueKind::LogRetentionZero,
-        IssueKind::TargetNotRepoRoot {
+        IssueKind::TargetUnavailable {
             message: "m".into(),
         },
+        IssueKind::NoRepositoriesFound,
     ];
     for kind in kinds {
         let issue = ConfigIssue {

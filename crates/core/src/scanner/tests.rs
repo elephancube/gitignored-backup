@@ -11,13 +11,13 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::*;
 
-fn repo() -> TempDir {
+pub(super) fn repo() -> TempDir {
     let d = tempfile::tempdir().expect("tempdir");
     fs::create_dir(d.path().join(".git")).unwrap();
     d
 }
 
-fn put(root: &Path, rel: &str, content: &str) {
+pub(super) fn put(root: &Path, rel: &str, content: &str) {
     let p = root.join(rel);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).unwrap();
@@ -25,12 +25,12 @@ fn put(root: &Path, rel: &str, content: &str) {
     fs::write(p, content).unwrap();
 }
 
-fn mkdir(root: &Path, rel: &str) {
+pub(super) fn mkdir(root: &Path, rel: &str) {
     fs::create_dir_all(root.join(rel)).unwrap();
 }
 
 /// Hermetic options: no global excludes, case-sensitive, presets off.
-fn base() -> ScanOptions {
+pub(super) fn base() -> ScanOptions {
     ScanOptions {
         global_excludes: GlobalExcludes::Disabled,
         ignore_case: IgnoreCase::Sensitive,
@@ -39,11 +39,11 @@ fn base() -> ScanOptions {
     }
 }
 
-fn run(root: &Path, opts: &ScanOptions) -> ScanResult {
+pub(super) fn run(root: &Path, opts: &ScanOptions) -> ScanResult {
     scan(root, opts).expect("scan")
 }
 
-fn files(r: &ScanResult) -> Vec<&str> {
+pub(super) fn files(r: &ScanResult) -> Vec<&str> {
     r.entries
         .iter()
         .filter(|e| e.kind == EntryKind::File)
@@ -387,12 +387,12 @@ fn size_limit() {
 }
 
 #[cfg(unix)]
-fn make_symlink(target: &Path, link: &Path, _is_dir: bool) -> std::io::Result<()> {
+pub(super) fn make_symlink(target: &Path, link: &Path, _is_dir: bool) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
 #[cfg(windows)]
-fn make_symlink(target: &Path, link: &Path, is_dir: bool) -> std::io::Result<()> {
+pub(super) fn make_symlink(target: &Path, link: &Path, is_dir: bool) -> std::io::Result<()> {
     if is_dir {
         std::os::windows::fs::symlink_dir(target, link)
     } else {
@@ -430,7 +430,7 @@ fn symlinks_are_skipped() {
 /// Creates a symlink. Only on Windows may this be skipped (creating symlinks
 /// needs Developer Mode or admin rights there); on Unix (incl. macOS CI) a
 /// failure is a test failure, so the symlink tests really run.
-fn symlink_or_skip(target: &Path, link: &Path, is_dir: bool, test: &str) -> bool {
+pub(super) fn symlink_or_skip(target: &Path, link: &Path, is_dir: bool, test: &str) -> bool {
     match make_symlink(target, link, is_dir) {
         Ok(()) => true,
         Err(e) if cfg!(windows) => {
@@ -597,7 +597,7 @@ fn nested_repos_are_not_descended() {
 }
 
 /// Minimal valid git directory (what Git's `is_git_directory` checks).
-fn fake_git_dir(dir: &Path) {
+pub(super) fn fake_git_dir(dir: &Path) {
     fs::create_dir_all(dir.join("objects")).unwrap();
     fs::create_dir_all(dir.join("refs")).unwrap();
     fs::write(dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -799,20 +799,19 @@ fn long_paths() {
 }
 
 #[test]
-fn root_must_be_a_repo_root() {
+fn root_need_not_be_a_repo_root() {
     let d = tempfile::tempdir().unwrap();
-    assert!(matches!(
-        scan(d.path(), &base()),
-        Err(ScanError::NotARepoRoot(_))
-    ));
+    // A folder without repositories scans to nothing (no error): the run
+    // refuses it later (11.2).
+    let r = run(d.path(), &base());
+    assert!(r.repos.is_empty());
+    assert!(r.entries.is_empty());
     assert!(validate_root(d.path()).is_err());
-    // A sub folder of a repository is not a repository root either.
+    // Parent folders are never searched: a sub folder of a repository holds
+    // no repository.
     fs::create_dir(d.path().join(".git")).unwrap();
     mkdir(d.path(), "sub");
-    assert!(matches!(
-        scan(&d.path().join("sub"), &base()),
-        Err(ScanError::NotARepoRoot(_))
-    ));
+    assert!(run(&d.path().join("sub"), &base()).repos.is_empty());
     assert!(matches!(
         scan(&d.path().join("missing"), &base()),
         Err(ScanError::RootNotFound(_))
@@ -823,6 +822,9 @@ fn root_must_be_a_repo_root() {
         Err(ScanError::RootNotADirectory(_))
     ));
     assert!(validate_root(d.path()).is_ok());
+    let r = run(d.path(), &base());
+    assert_eq!(r.repos.len(), 1);
+    assert_eq!(r.repos[0].path, "");
 }
 
 #[test]
@@ -941,13 +943,13 @@ fn entry_metadata() {
 // ---------------------------------------------------------------------------
 // Cross-check against real Git.
 
-struct Sandbox {
-    home: PathBuf,
+pub(super) struct Sandbox {
+    pub(super) home: PathBuf,
 }
 
 impl Sandbox {
     /// `git` with the user's global/system config and env overrides hidden.
-    fn git(&self, repo: &Path) -> Command {
+    pub(super) fn git(&self, repo: &Path) -> Command {
         let mut c = Command::new("git");
         c.current_dir(repo)
             .env("HOME", &self.home)
@@ -970,7 +972,7 @@ impl Sandbox {
         c
     }
 
-    fn run(&self, repo: &Path, args: &[&str]) -> Vec<u8> {
+    pub(super) fn run(&self, repo: &Path, args: &[&str]) -> Vec<u8> {
         let out = self.git(repo).args(args).output().expect("git");
         assert!(
             out.status.success(),
@@ -981,7 +983,7 @@ impl Sandbox {
     }
 }
 
-fn git_available() -> bool {
+pub(super) fn git_available() -> bool {
     Command::new("git")
         .arg("--version")
         .output()

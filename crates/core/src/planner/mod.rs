@@ -441,6 +441,8 @@ pub enum DeletionHold {
     SourceMissing,
     /// The source folder has nothing but `.git`.
     SourceEmpty,
+    /// No Git repository was found in the target folder (11.2).
+    NoRepositories,
     /// The scanner found no ignored file.
     NoIgnoredFiles,
     /// No `.gitignore` was found.
@@ -450,8 +452,38 @@ pub enum DeletionHold {
     /// The manifest was rebuilt from the destination (11.4).
     ManifestRebuilt,
     /// The scanner reported warnings (unreadable `.gitignore`, invalid lines,
-    /// unresolved gitdir, ...): the ignored set may be incomplete.
+    /// unresolved gitdir, ...): the ignored set may be incomplete. Only the
+    /// warnings that belong to no repository (found while searching the
+    /// target folder) count here; a repository's own warnings hold only its
+    /// deletions ([`RepoHoldReason::ScanWarnings`]).
     ScanWarnings { count: usize },
+}
+
+/// Why the deletions of one repository of the target folder are held (11.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RepoHoldReason {
+    /// The repository was seen before (manifest `repos`) and is not found
+    /// now (removed, moved, renamed, its `.git` gone, or not reachable).
+    Missing,
+    /// The repository was found but could not be scanned.
+    Unreadable { message: String },
+    /// Its scan found no ignored file.
+    NoIgnoredFiles,
+    /// It has no `.gitignore`.
+    NoGitignore,
+    /// Its scan reported warnings.
+    ScanWarnings { count: u64 },
+}
+
+/// A repository whose deletion candidates are kept (11.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoHold {
+    /// Path below the target folder (`""` = the target itself).
+    pub path: String,
+    pub reasons: Vec<RepoHoldReason>,
+    /// Manifest records kept by this hold (not counted as deletions).
+    pub held: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -469,6 +501,10 @@ pub struct DeletionCheck {
     /// Manifest paths kept because the scanner could not read them (or a
     /// parent folder).
     pub protected: Vec<String>,
+    /// Repositories whose deletions are held (the other repositories'
+    /// deletions go on, still subject to the threshold), sorted by path.
+    #[serde(default)]
+    pub held_repos: Vec<RepoHold>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -554,6 +590,11 @@ pub struct Plan {
     pub new_secrets: Vec<String>,
     /// ≥ 1.
     pub version_generations: u32,
+    /// Repositories to record in the manifest (`Manifest::set_repos`): the
+    /// ones scanned now, plus vanished ones that still own records (so that
+    /// their files stay held until they come back).
+    #[serde(default)]
+    pub repos: Vec<String>,
     /// Stored names of the ignored empty folders this run keeps (whether
     /// they exist already or are created by a `CreateDir`). The copier never
     /// removes them when cleaning up empty parents after `MoveToDeleted`.
@@ -580,6 +621,9 @@ pub struct OrphanCleanup {
     /// Orphans that cannot be moved (destination is a folder, unreadable).
     pub items: Vec<PlanItem>,
     pub protected: Vec<String>,
+    /// Repositories whose orphans are not listed (same rules as sync).
+    #[serde(default)]
+    pub held_repos: Vec<RepoHold>,
 }
 
 // ---------------------------------------------------------------- helpers
@@ -731,6 +775,9 @@ pub fn deletion_holds(scan: &ScanResult, manifest: Option<&Manifest>) -> Vec<Del
         SourceState::Empty => holds.push(DeletionHold::SourceEmpty),
         SourceState::Present => {}
     }
+    if scan.repos.is_empty() {
+        holds.push(DeletionHold::NoRepositories);
+    }
     if !scan.entries.iter().any(|e| e.kind == EntryKind::File) {
         holds.push(DeletionHold::NoIgnoredFiles);
     }
@@ -742,12 +789,132 @@ pub fn deletion_holds(scan: &ScanResult, manifest: Option<&Manifest>) -> Vec<Del
         Some(m) if m.is_rebuilt() => holds.push(DeletionHold::ManifestRebuilt),
         Some(_) => {}
     }
-    if !scan.warnings.is_empty() {
+    let target_warnings = scan.target_warning_count();
+    if target_warnings > 0 {
         holds.push(DeletionHold::ScanWarnings {
-            count: scan.warnings.len(),
+            count: target_warnings,
         });
     }
     holds
+}
+
+/// The repositories of the target folder, for the per-repository holds
+/// (11.6). Every record belongs to the repository with the longest matching
+/// path prefix, among those scanned now and those in the manifest.
+struct Repos {
+    /// Known repository paths, longest first.
+    known: Vec<String>,
+    /// Hold reasons per repository (empty: not held).
+    reasons: HashMap<String, Vec<RepoHoldReason>>,
+    /// Scanned now.
+    current: HashSet<String>,
+}
+
+/// `path` is `repo` or below it (`""` contains everything).
+fn under(path: &str, repo: &str) -> bool {
+    repo.is_empty()
+        || path == repo
+        || (path.len() > repo.len()
+            && path.starts_with(repo)
+            && path[repo.len()..].starts_with('/'))
+}
+
+impl Repos {
+    fn new(scan: &ScanResult, manifest: Option<&Manifest>) -> Self {
+        let mut reasons: HashMap<String, Vec<RepoHoldReason>> = HashMap::new();
+        let mut current = HashSet::new();
+        for r in &scan.repos {
+            let path = nfc(&r.path);
+            let mut why = Vec::new();
+            if let Some(message) = &r.error {
+                why.push(RepoHoldReason::Unreadable {
+                    message: message.clone(),
+                });
+            } else {
+                if r.file_count == 0 {
+                    why.push(RepoHoldReason::NoIgnoredFiles);
+                }
+                if !r.gitignore_found {
+                    why.push(RepoHoldReason::NoGitignore);
+                }
+                if r.warning_count > 0 {
+                    why.push(RepoHoldReason::ScanWarnings {
+                        count: r.warning_count,
+                    });
+                }
+            }
+            current.insert(path.clone());
+            reasons.insert(path, why);
+        }
+        if let Some(m) = manifest {
+            for r in m.repos() {
+                let path = nfc(&r);
+                if !current.contains(&path) {
+                    reasons.insert(path, vec![RepoHoldReason::Missing]);
+                }
+            }
+        }
+        let mut known: Vec<String> = reasons.keys().cloned().collect();
+        known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        Self {
+            known,
+            reasons,
+            current,
+        }
+    }
+
+    /// The repository a record belongs to.
+    fn owner(&self, path: &str) -> Option<&str> {
+        self.known
+            .iter()
+            .find(|r| under(path, r))
+            .map(String::as_str)
+    }
+
+    /// The held repository a record belongs to, if any.
+    fn held(&self, path: &str) -> Option<&str> {
+        self.owner(path)
+            .filter(|o| self.reasons.get(*o).is_some_and(|r| !r.is_empty()))
+    }
+
+    /// Per held repository, how many of `held` it keeps.
+    fn summarize(&self, held: &[&ManifestEntry]) -> Vec<RepoHold> {
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for r in held {
+            if let Some(o) = self.held(&r.path) {
+                *counts.entry(o).or_default() += 1;
+            }
+        }
+        let mut out: Vec<RepoHold> = counts
+            .into_iter()
+            .map(|(path, held)| RepoHold {
+                path: path.to_string(),
+                reasons: self.reasons.get(path).cloned().unwrap_or_default(),
+                held,
+            })
+            .collect();
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+        out
+    }
+
+    /// The list to record: the repositories scanned now, plus the vanished
+    /// ones that still own a record.
+    fn to_record(&self, manifest: Option<&Manifest>) -> Vec<String> {
+        let mut out: Vec<String> = self.current.iter().cloned().collect();
+        if let Some(m) = manifest {
+            let mut owning: HashSet<&str> = HashSet::new();
+            for r in m.iter() {
+                if let Some(o) = self.owner(&r.path)
+                    && !self.current.contains(o)
+                {
+                    owning.insert(o);
+                }
+            }
+            out.extend(owning.into_iter().map(str::to_string));
+        }
+        out.sort();
+        out
+    }
 }
 
 fn is_protected(path: &str, unreadable: &[String]) -> bool {
@@ -789,9 +956,11 @@ struct Analysis<'a> {
     own: Vec<Option<&'a ManifestEntry>>,
     sups: Vec<Vec<&'a ManifestEntry>>,
     blockers: Vec<Vec<&'a ManifestEntry>>,
-    /// Unclaimed records no longer scanned (not protected).
+    /// Unclaimed records no longer scanned (not protected, not held).
     deletions: Vec<&'a ManifestEntry>,
     protected: Vec<String>,
+    /// Unclaimed records no longer scanned that belong to a held repository.
+    held: Vec<&'a ManifestEntry>,
     items: Vec<PlanItem>,
 }
 
@@ -810,7 +979,9 @@ fn analyze<'a>(
     encryption: EncryptionPolicy,
     mode: Mode,
     deleting: bool,
+    repos: Option<&Repos>,
 ) -> Analysis<'a> {
+    let is_held = |path: &str| repos.is_some_and(|r| r.held(path).is_some());
     let key = |s: &str| dest_key(s, case_sensitive);
     let get = |path: &str| manifest.and_then(|m| m.get(path));
     let rebuilt = manifest.is_some_and(Manifest::is_rebuilt);
@@ -1061,7 +1232,7 @@ fn analyze<'a>(
     let deleted_now: HashSet<&str> = if deleting {
         unclaimed_gone(&claims)
             .into_iter()
-            .filter(|r| !is_protected(&r.path, &unreadable))
+            .filter(|r| !is_protected(&r.path, &unreadable) && !is_held(&r.path))
             .map(|r| r.path.as_str())
             .collect()
     } else {
@@ -1117,9 +1288,12 @@ fn analyze<'a>(
     // 6. What is left: deletion candidates.
     let mut deletions = Vec::new();
     let mut protected = Vec::new();
+    let mut held = Vec::new();
     for r in unclaimed_gone(&claims) {
         if is_protected(&r.path, &unreadable) {
             protected.push(r.path.clone());
+        } else if is_held(&r.path) {
+            held.push(r);
         } else {
             deletions.push(r);
         }
@@ -1133,6 +1307,7 @@ fn analyze<'a>(
         blockers,
         deletions,
         protected,
+        held,
         items,
     }
 }
@@ -1220,8 +1395,10 @@ pub fn plan_orphan_cleanup(
             actions: Vec::new(),
             items: Vec::new(),
             protected: Vec::new(),
+            held_repos: Vec::new(),
         };
     }
+    let repos = Repos::new(scan, manifest);
     let a = analyze(
         scan,
         manifest,
@@ -1229,6 +1406,7 @@ pub fn plan_orphan_cleanup(
         encryption,
         Mode::Overwrite,
         false,
+        Some(&repos),
     );
     let (actions, items) =
         deletion_actions(&a.deletions, &verbatim_path(dest.project_dir), started_at);
@@ -1237,6 +1415,7 @@ pub fn plan_orphan_cleanup(
         actions,
         items,
         protected: a.protected,
+        held_repos: repos.summarize(&a.held),
     }
 }
 
@@ -1620,6 +1799,7 @@ pub fn plan(
         Vec::new()
     };
     let deleting = options.mode == Mode::Sync && holds.is_empty() && manifest.is_some();
+    let repos = Repos::new(scan, manifest);
     let a = analyze(
         scan,
         manifest,
@@ -1627,6 +1807,7 @@ pub fn plan(
         options.encryption,
         options.mode,
         deleting,
+        deleting.then_some(&repos),
     );
     let mut p = Planner {
         opts: options,
@@ -1727,6 +1908,7 @@ pub fn plan(
         deletions = acts;
         p.items.extend(items);
         deletion.protected = a.protected.clone();
+        deletion.held_repos = repos.summarize(&a.held);
         deletion.exceeds_threshold = deletion.count >= options.delete_min_count
             && (deletion.count as u128) * 100
                 > u128::from(options.delete_threshold_percent) * (manifest_count as u128);
@@ -1813,6 +1995,7 @@ pub fn plan(
         notes,
         new_secrets,
         version_generations: options.version_generations.max(1),
+        repos: repos.to_record(manifest),
         empty_dirs: a
             .targets
             .iter()

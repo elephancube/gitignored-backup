@@ -1,8 +1,14 @@
 //! Scans source folders and resolves .gitignore-excluded files.
 //!
-//! The scanner answers one question: "which files under this Git repository
+//! The scanner answers one question: "which files under this target folder
 //! does Git consider *ignored*, and which of those should be backed up?"
 //! It never copies anything; the planner consumes [`ScanResult`].
+//!
+//! The target folder may be a repository or any folder holding
+//! repositories, at any depth and also inside each other. [`scan`] finds
+//! them (`target.rs`) and scans each one with its own rules (`walk.rs`);
+//! paths in the result are relative to the target folder. Everything below
+//! describes the scan of one repository.
 //!
 //! See `docs/spec.md` ch.3, ch.7 and 11.2 / 11.8 / 11.16 / 11.18.
 //!
@@ -29,7 +35,8 @@
 //!    when `core.ignorecase` is on, like Git's `fspathcmp`). A sub-directory
 //!    whose `.git` is a real repository (Git's `is_nonbare_repository_dir`:
 //!    `objects/`, `refs/` and a valid `HEAD`, directly or via a gitfile) is a
-//!    nested repository / submodule and is not entered; an invalid `.git` is
+//!    nested repository / submodule and is not entered by this repository's
+//!    walk (it is scanned as a repository of its own); an invalid `.git` is
 //!    reported as a warning and the folder is walked normally, as Git does.
 //! 5. Patterns are translated to globset syntax with Git's wildmatch rules
 //!    (literal braces, backslash escapes in brackets, see `patterns.rs`).
@@ -40,13 +47,18 @@
 //!
 //! Backup exclusions (presets, custom patterns, size limit, the reserved
 //! `.gitignored-backup/` name, links) are applied only *after* a path is known
-//! to be ignored, so they can only remove items from the ignored set.
+//! to be ignored, so they can only remove items from the ignored set. Their
+//! patterns are matched against the path relative to the *target* folder.
 
 mod git;
 mod matcher;
 mod patterns;
+mod target;
+mod target_matcher;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_target;
 mod walk;
 
 use std::path::{Path, PathBuf};
@@ -55,6 +67,7 @@ use serde::{Deserialize, Serialize};
 
 pub use matcher::{PathClass, PathMatcher};
 pub use patterns::{DEFAULT_SECRET_PATTERNS, PresetCategory, preset_patterns};
+pub use target_matcher::TargetMatcher;
 
 /// Name of the metadata folder the app keeps at the destination root.
 /// A folder with this name directly under the source root is never backed up.
@@ -215,6 +228,31 @@ pub struct NestedRepo {
     pub ignored: bool,
 }
 
+/// One repository found in the target folder (11.2) and what its scan found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoScan {
+    /// Path relative to the target folder, `/`-separated, NFC; `""` is the
+    /// target folder itself.
+    pub path: String,
+    /// On-disk path of the repository folder.
+    pub source_path: PathBuf,
+    /// `.git` is a file (submodule or linked worktree).
+    pub git_file: bool,
+    pub file_count: u64,
+    pub empty_dir_count: u64,
+    pub total_size: u64,
+    pub secret_count: u64,
+    pub skipped_count: u64,
+    /// At least one `.gitignore` was read in this repository.
+    pub gitignore_found: bool,
+    /// Warnings of this repository's scan (included in
+    /// [`ScanResult::warnings`]).
+    pub warning_count: u64,
+    /// The repository could not be scanned at all (its files are missing
+    /// from the result; the planner holds its deletions).
+    pub error: Option<String>,
+}
+
 /// A non-fatal problem (unreadable `.gitignore`, invalid pattern line, ...).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScanWarning {
@@ -235,11 +273,14 @@ pub struct ScanSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScanResult {
+    /// The target folder.
     pub root: PathBuf,
-    /// Items to back up, sorted by `path`.
+    /// Items to back up, sorted by `path` (relative to the target folder).
     pub entries: Vec<ScanEntry>,
     /// Sorted by `path`.
     pub skipped: Vec<SkippedEntry>,
+    /// Repositories found inside another repository (they are scanned too
+    /// and also listed in `repos`).
     pub nested_repos: Vec<NestedRepo>,
     pub warnings: Vec<ScanWarning>,
     /// Number of `.gitignore` files that were read (those inside ignored
@@ -250,9 +291,25 @@ pub struct ScanResult {
     pub gitignore_found: bool,
     /// The global excludes file that was actually loaded, if any.
     pub global_excludes_file: Option<PathBuf>,
-    /// Whether patterns were matched case-insensitively.
+    /// Whether patterns were matched case-insensitively (in the first
+    /// repository).
     pub ignore_case: bool,
     pub summary: ScanSummary,
+    /// Every repository found, sorted by path. Empty: the target folder
+    /// holds no repository (a run fails, nothing is deleted; 11.6).
+    #[serde(default)]
+    pub repos: Vec<RepoScan>,
+}
+
+impl ScanResult {
+    /// Warnings that belong to no repository (found while searching the
+    /// target folder for repositories, e.g. an invalid `.git`).
+    pub fn target_warning_count(&self) -> usize {
+        let in_repos: u64 = self.repos.iter().map(|r| r.warning_count).sum();
+        self.warnings
+            .len()
+            .saturating_sub(usize::try_from(in_repos).unwrap_or(usize::MAX))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -273,10 +330,18 @@ pub enum ScanError {
     InvalidPattern { pattern: String, message: String },
 }
 
-/// Checks that `root` is usable as a backup target (an existing folder that
-/// is the root of a Git repository).
+/// Checks that `root` is the root of a Git repository (it has a `.git`
+/// folder or file), as [`PathMatcher::new`] needs.
 pub fn validate_root(root: &Path) -> Result<(), ScanError> {
     git::RepoInfo::discover(root).map(|_| ())
+}
+
+/// Whether the target folder holds at least one Git repository (itself or
+/// any folder below it), found the way [`scan`] finds them but without
+/// scanning any repository. Errors: the folder is missing, not a folder, or
+/// an exclusion pattern is invalid.
+pub fn has_repository(root: &Path, options: &ScanOptions) -> Result<bool, ScanError> {
+    target::has_repository(root, options)
 }
 
 /// Checks that every line parses as a gitignore pattern.
@@ -284,9 +349,11 @@ pub fn validate_patterns(patterns: &[String]) -> Result<(), ScanError> {
     patterns::build_strict(patterns.iter().map(String::as_str), false).map(|_| ())
 }
 
-/// Scans `root` and returns the ignored files to back up.
+/// Scans the target folder `root`: finds every repository in it and returns
+/// the ignored files to back up, paths relative to `root`. A target that
+/// holds no repository is not an error (`repos` is empty).
 pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanResult, ScanError> {
-    walk::run(root, options)
+    target::scan_target(root, options)
 }
 
 /// The secret patterns of 11.16 (plus extra ones), matched like the scan

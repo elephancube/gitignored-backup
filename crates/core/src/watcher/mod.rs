@@ -3,11 +3,16 @@
 //! The target folder is watched recursively with the `notify` crate (native
 //! backends only: ReadDirectoryChangesW on Windows, FSEvents on macOS). Only
 //! changes to **ignored files that would be backed up** count
-//! ([`scanner::PathMatcher`]: same `.gitignore` / exclusion rules as a scan);
+//! ([`scanner::TargetMatcher`]: each path is judged by the `PathMatcher` of
+//! the deepest repository holding it, with the same `.gitignore` /
+//! exclusion rules as a scan; paths outside every repository never count);
 //! `.git/`, our own `*.gbtmp` temp files and the reserved
 //! `.gitignored-backup/` folder never count. A changed `.gitignore` (or
 //! `.git/info/exclude`) reloads the rules and counts as a change, because
-//! files may have become ignored.
+//! files may have become ignored. A `.git` created, removed or renamed
+//! anywhere under the target, and a folder that appears, moves or vanishes
+//! outside the repositories (or holds one), counts as a change and makes the
+//! next [`WatchManager::poll`] find the repositories again.
 //!
 //! A relevant change starts / extends a quiet period ([`Debouncer`]); when it
 //! has passed (default 5 minutes) the setting is *due*. Lost events (buffer
@@ -56,7 +61,7 @@ use uuid::Uuid;
 use crate::config::BackupSetting;
 use crate::dest;
 use crate::runner::{OutcomeReason, RunOutcome};
-use crate::scanner::{PathClass, PathMatcher, ScanError, ScanOptions};
+use crate::scanner::{PathClass, ScanError, ScanOptions, TargetMatcher};
 
 pub use debounce::Debouncer;
 
@@ -97,7 +102,7 @@ pub fn should_retrigger(outcome: &RunOutcome) -> bool {
 
 /// State shared with notify's callback thread.
 struct Shared {
-    matcher: PathMatcher,
+    matcher: TargetMatcher,
     debouncer: Debouncer,
     /// The OS reported an error or the root vanished: no more reliable
     /// events until restarted.
@@ -236,6 +241,17 @@ fn process_event(shared: &mut Shared, result: notify::Result<Event>, now: Instan
             continue;
         }
         let is_dir = std::fs::symlink_metadata(path).ok().map(|m| m.is_dir());
+        let structural = matches!(
+            ev.kind,
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        );
+        if structural && shared.matcher.is_repo_marker(path) {
+            // A repository appeared, vanished or moved: find them again on
+            // the next poll; the run rescans anyway.
+            shared.matcher.request_rediscovery();
+            shared.debouncer.on_change(now);
+            continue;
+        }
         match shared.matcher.classify(path, is_dir) {
             PathClass::Relevant => shared.debouncer.on_change(now),
             PathClass::IgnoreRules => {
@@ -287,7 +303,7 @@ impl WatchManager {
     ) -> Result<(), WatchError> {
         let options = setting.scan_options();
         let shared = Arc::new(Mutex::new(Shared {
-            matcher: PathMatcher::new(&setting.target_folder, &options)?,
+            matcher: TargetMatcher::new(&setting.target_folder, &options)?,
             debouncer: Debouncer::new(wait),
             dead: false,
         }));
@@ -373,6 +389,13 @@ impl WatchManager {
         let mut due = Vec::new();
         for (id, w) in &self.watches {
             let mut s = lock(&w.shared);
+            // The repository list changed (a `.git` or a folder outside the
+            // repositories came or went): find them again here, off the
+            // OS callback thread. A failure (the target vanished) kills
+            // the watch; `sync` restarts it.
+            if s.matcher.needs_rediscovery() && s.matcher.rediscover().is_err() {
+                die(&mut s, now);
+            }
             // A linked worktree's `info/exclude` is outside the watched
             // folder: no event reports it, so check it here (one stat).
             if s.matcher.reload_if_info_exclude_changed() {

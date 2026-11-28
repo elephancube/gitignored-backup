@@ -12,8 +12,8 @@ use uuid::Uuid;
 use super::*;
 use crate::manifest::rebuild_from_dest;
 use crate::scanner::{
-    self, GlobalExcludes, IgnoreCase, PresetToggles, ScanOptions, ScanSummary, ScanWarning,
-    SkippedEntry,
+    self, GlobalExcludes, IgnoreCase, PresetToggles, RepoScan, ScanOptions, ScanSummary,
+    ScanWarning, SkippedEntry,
 };
 
 const T0: i64 = 1_700_000_000_000_000_000;
@@ -136,6 +136,7 @@ impl Fx {
 
 fn scan_at(root: &Path, mut entries: Vec<ScanEntry>) -> ScanResult {
     entries.sort_by(|a, b| a.path.cmp(&b.path));
+    let repo = root_repo(root, &entries);
     ScanResult {
         root: root.to_path_buf(),
         entries,
@@ -147,6 +148,35 @@ fn scan_at(root: &Path, mut entries: Vec<ScanEntry>) -> ScanResult {
         global_excludes_file: None,
         ignore_case: false,
         summary: ScanSummary::default(),
+        repos: vec![repo],
+    }
+}
+
+/// The target folder itself as the only repository (the 1.0 layout).
+fn root_repo(root: &Path, entries: &[ScanEntry]) -> RepoScan {
+    repo_at("", root, entries)
+}
+
+/// A healthy repository at `path` owning the entries below it.
+fn repo_at(path: &str, root: &Path, entries: &[ScanEntry]) -> RepoScan {
+    let mine = || {
+        entries.iter().filter(move |e| {
+            e.kind == EntryKind::File
+                && (path.is_empty() || e.path.starts_with(&format!("{path}/")))
+        })
+    };
+    RepoScan {
+        path: path.into(),
+        source_path: root.join(path),
+        git_file: false,
+        file_count: mine().count() as u64,
+        empty_dir_count: 0,
+        total_size: mine().map(|e| e.size).sum(),
+        secret_count: 0,
+        skipped_count: 0,
+        gitignore_found: true,
+        warning_count: 0,
+        error: None,
     }
 }
 
@@ -2200,4 +2230,231 @@ fn plan_serializes_for_the_ui() {
     assert!(json.contains("\"kind\":\"move_to_deleted\""));
     let back: Plan = serde_json::from_str(&json).unwrap();
     assert_eq!(back, p);
+}
+
+// ================================================================ several repositories (11.6)
+
+/// A minimal valid repository (Git's `is_git_directory`) at `dir`.
+fn fake_repo(dir: &Path) {
+    let g = dir.join(".git");
+    fs::create_dir_all(g.join("objects")).unwrap();
+    fs::create_dir_all(g.join("refs")).unwrap();
+    fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+}
+
+/// A target folder (not a repository) with repositories `names`, each
+/// holding `n` ignored files `<name>/e<i>.env`.
+fn multi_target(names: &[&str], n: usize) -> TempDir {
+    let t = tempfile::tempdir().unwrap();
+    for name in names {
+        let r = join(t.path(), name);
+        fake_repo(&r);
+        fs::write(r.join(".gitignore"), "*.env\n").unwrap();
+        for i in 0..n {
+            write(&r.join(format!("e{i:02}.env")), "A=1", T0);
+        }
+    }
+    t
+}
+
+/// First run over `t`, applied, with the repository list recorded.
+fn first_run(fx: &Fx, t: &Path) -> Manifest {
+    let scan = scanner::scan(t, &hermetic()).unwrap();
+    let p = fx.plan(&scan, None, &sync());
+    let mut m = Manifest::new(Uuid::new_v4());
+    apply(fx, &p, &mut m);
+    m.set_repos(p.repos.clone());
+    m
+}
+
+fn deleted_paths(p: &Plan) -> Vec<&str> {
+    p.deletions().map(|a| a.path.as_str()).collect()
+}
+
+#[test]
+fn a_vanished_repository_keeps_its_files_while_others_sync() {
+    let fx = Fx::new();
+    let t = multi_target(&["a", "deep/b", "c"], 5);
+    let m = first_run(&fx, t.path());
+    assert_eq!(m.len(), 15);
+    assert_eq!(m.repos(), ["a", "c", "deep/b"]);
+
+    // Repository `a` is gone (removed, moved, or its drive is away); one
+    // file of `c` was deleted.
+    fs::remove_dir_all(t.path().join("a")).unwrap();
+    fs::remove_file(t.path().join("c/e00.env")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    for trig in ALL_TRIGGERS {
+        let p = fx.plan_t(&scan, Some(&m), &sync(), trig);
+        assert!(p.deletion.holds.is_empty(), "{:?}", p.deletion.holds);
+        assert_eq!(deleted_paths(&p), ["c/e00.env"]);
+        assert_eq!(p.deletion.count, 1);
+        assert_eq!(
+            p.deletion.held_repos,
+            [RepoHold {
+                path: "a".into(),
+                reasons: vec![RepoHoldReason::Missing],
+                held: 5,
+            }]
+        );
+        assert_eq!(p.verdict, Verdict::Proceed);
+        // `a` stays in the list while it owns records.
+        assert_eq!(p.repos, ["a", "c", "deep/b"]);
+    }
+}
+
+#[test]
+fn the_threshold_still_applies_to_the_other_repositories() {
+    let fx = Fx::new();
+    let t = multi_target(&["a", "b", "c"], 12);
+    let m = first_run(&fx, t.path());
+    assert_eq!(m.len(), 36);
+    fs::remove_dir_all(t.path().join("a")).unwrap();
+    // All 12 files of `c` deleted: 12 of 36 manifest entries (> 30%, >= 10).
+    for i in 0..12 {
+        fs::remove_file(t.path().join(format!("c/e{i:02}.env"))).unwrap();
+    }
+    fs::write(t.path().join("c/keep.env"), "x").unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_eq!(p.deletion.count, 12);
+    assert_eq!(p.deletion.manifest_count, 36);
+    assert!(p.deletion.exceeds_threshold);
+    assert!(matches!(p.verdict, Verdict::NeedsConfirmation { .. }));
+    let p = fx.plan_t(&scan, Some(&m), &sync(), Trigger::Watch);
+    assert!(matches!(p.verdict, Verdict::Abort { .. }));
+    assert_eq!(p.deletion.held_repos[0].path, "a");
+}
+
+#[test]
+fn a_repository_without_gitignore_or_ignored_files_is_held() {
+    let fx = Fx::new();
+    let t = multi_target(&["a", "b"], 3);
+    let m = first_run(&fx, t.path());
+    fs::remove_file(t.path().join("a/.gitignore")).unwrap();
+    fs::remove_file(t.path().join("b/e00.env")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_eq!(deleted_paths(&p), ["b/e00.env"]);
+    assert_eq!(p.deletion.held_repos.len(), 1);
+    let h = &p.deletion.held_repos[0];
+    assert_eq!(h.path, "a");
+    assert_eq!(h.held, 3);
+    assert!(h.reasons.contains(&RepoHoldReason::NoGitignore));
+    assert!(h.reasons.contains(&RepoHoldReason::NoIgnoredFiles));
+    // Same rules for "Clean up files no longer in scope".
+    let oc = plan_orphan_cleanup(
+        &scan,
+        Some(&m),
+        &fx.info(true),
+        EncryptionPolicy::Off,
+        started(),
+    );
+    let paths: Vec<&str> = oc.actions.iter().map(|a| a.path.as_str()).collect();
+    assert_eq!(paths, ["b/e00.env"]);
+    assert_eq!(oc.held_repos[0].path, "a");
+}
+
+#[test]
+fn scan_warnings_hold_only_their_repository() {
+    let fx = Fx::new();
+    let t = multi_target(&["a", "b"], 3);
+    let m = first_run(&fx, t.path());
+    // An invalid nested `.git` inside `a`: a warning of `a`'s scan.
+    fs::create_dir_all(t.path().join("a/sub/.git")).unwrap();
+    fs::remove_file(t.path().join("a/e00.env")).unwrap();
+    fs::remove_file(t.path().join("b/e00.env")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    assert_eq!(scan.warnings.len(), 1);
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert!(p.deletion.holds.is_empty());
+    assert_eq!(deleted_paths(&p), ["b/e00.env"]);
+    assert_eq!(
+        p.deletion.held_repos[0].reasons,
+        [RepoHoldReason::ScanWarnings { count: 1 }]
+    );
+    // A warning outside every repository holds everything.
+    fs::remove_dir_all(t.path().join("a/sub")).unwrap();
+    fs::create_dir_all(t.path().join("loose/.git")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_no_deletions(&p);
+    assert_eq!(
+        p.deletion.holds,
+        vec![DeletionHold::ScanWarnings { count: 1 }]
+    );
+}
+
+#[test]
+fn a_folder_that_becomes_a_repository_does_not_lose_its_backup() {
+    let fx = Fx::new();
+    let t = tempfile::tempdir().unwrap();
+    fake_repo(t.path());
+    fs::write(t.path().join(".gitignore"), "*.env\nsub/\n").unwrap();
+    write(&t.path().join("top.env"), "A=1", T0);
+    for i in 0..3 {
+        write(&t.path().join(format!("sub/x{i}.dat")), "x", T0);
+    }
+    let m = first_run(&fx, t.path());
+    assert_eq!(m.len(), 4);
+    assert_eq!(m.repos(), [""]);
+    // `sub` becomes a repository of its own, without a `.gitignore`: its
+    // files are no longer ignored, but nothing is deleted.
+    fake_repo(&t.path().join("sub"));
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_no_deletions(&p);
+    assert_eq!(p.deletion.held_repos[0].path, "sub");
+    assert_eq!(p.deletion.held_repos[0].held, 3);
+}
+
+#[test]
+fn no_repository_at_all_deletes_nothing() {
+    let fx = Fx::new();
+    let t = multi_target(&["a"], 3);
+    let m = first_run(&fx, t.path());
+    fs::remove_dir_all(t.path().join("a/.git")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    assert!(scan.repos.is_empty());
+    for trig in ALL_TRIGGERS {
+        let p = fx.plan_t(&scan, Some(&m), &sync(), trig);
+        assert_no_deletions(&p);
+        assert!(p.deletion.holds.contains(&DeletionHold::NoRepositories));
+    }
+    let oc = plan_orphan_cleanup(
+        &scan,
+        Some(&m),
+        &fx.info(true),
+        EncryptionPolicy::Off,
+        started(),
+    );
+    assert!(oc.actions.is_empty());
+    assert!(oc.holds.contains(&DeletionHold::NoRepositories));
+}
+
+#[test]
+fn a_legacy_manifest_keeps_working_for_a_repository_target() {
+    let fx = Fx::new();
+    let root = fx.src.path();
+    fs::write(root.join(".gitignore"), "*.env\n").unwrap();
+    for i in 0..5 {
+        write(&root.join(format!("{i}.env")), "A=1", T0);
+    }
+    let p1 = fx.plan(&scanner::scan(root, &hermetic()).unwrap(), None, &sync());
+    // A 1.0 manifest: no repository list.
+    let mut m = Manifest::new(Uuid::new_v4());
+    apply(&fx, &p1, &mut m);
+    assert_eq!(m.repos(), [""]);
+    fs::remove_file(root.join("0.env")).unwrap();
+    let p = fx.plan(
+        &scanner::scan(root, &hermetic()).unwrap(),
+        Some(&m),
+        &sync(),
+    );
+    assert_eq!(deleted_paths(&p), ["0.env"]);
+    assert!(p.deletion.held_repos.is_empty());
+    assert_eq!(p.repos, [""]);
+    // Same paths as the 1.0 scan.
+    let paths: Vec<&str> = p1.actions.iter().map(|a| a.path.as_str()).collect();
+    assert_eq!(paths, ["0.env", "1.env", "2.env", "3.env", "4.env"]);
 }

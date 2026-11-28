@@ -29,7 +29,20 @@ use super::{
     ScanOptions, ScanResult, ScanSummary, ScanWarning, SkipReason, SkippedEntry,
 };
 
-pub(crate) fn run(root: &Path, opts: &ScanOptions) -> Result<ScanResult, ScanError> {
+/// The scan of one repository plus the on-disk paths of the nested
+/// repositories it found (same order as `result.nested_repos`).
+pub(crate) struct RepoWalk {
+    pub result: ScanResult,
+    pub nested_abs: Vec<PathBuf>,
+}
+
+/// Scans the repository at `root`. `prefix` is the repository's path below
+/// the target folder (NFC, `""` for the target itself): the backup
+/// exclusions (presets, custom patterns) are matched against the
+/// target-relative path, and the reserved `.gitignored-backup` name applies
+/// only directly under the target folder. Output paths are relative to
+/// `root`.
+pub(crate) fn run(root: &Path, opts: &ScanOptions, prefix: &str) -> Result<RepoWalk, ScanError> {
     let repo = RepoInfo::discover(root)?;
     let mut warnings: Vec<ScanWarning> = repo
         .warnings
@@ -100,6 +113,11 @@ pub(crate) fn run(root: &Path, opts: &ScanOptions) -> Result<ScanResult, ScanErr
 
     let mut w = Walker {
         opts,
+        prefix: if prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{prefix}/")
+        },
         case_insensitive: ignore_case,
         precompose,
         info_exclude,
@@ -140,7 +158,8 @@ pub(crate) fn run(root: &Path, opts: &ScanOptions) -> Result<ScanResult, ScanErr
     } = w;
     resolve_collisions(&mut entries, &mut skipped, &mut warnings);
     skipped.sort_by(|a, b| a.path.cmp(&b.path));
-    nested.sort_by(|a, b| a.path.cmp(&b.path));
+    nested.sort_by(|a, b| a.0.path.cmp(&b.0.path));
+    let (nested, nested_abs): (Vec<NestedRepo>, Vec<PathBuf>) = nested.into_iter().unzip();
 
     let summary = ScanSummary {
         file_count: entries.iter().filter(|e| e.kind == EntryKind::File).count() as u64,
@@ -154,7 +173,7 @@ pub(crate) fn run(root: &Path, opts: &ScanOptions) -> Result<ScanResult, ScanErr
         nested_repo_count: nested.len() as u64,
     };
 
-    Ok(ScanResult {
+    let result = ScanResult {
         root: root.to_path_buf(),
         entries,
         skipped,
@@ -165,7 +184,9 @@ pub(crate) fn run(root: &Path, opts: &ScanOptions) -> Result<ScanResult, ScanErr
         global_excludes_file: global_path,
         ignore_case,
         summary,
-    })
+        repos: Vec::new(),
+    };
+    Ok(RepoWalk { result, nested_abs })
 }
 
 /// One `.gitignore` on the current path from the root.
@@ -176,7 +197,7 @@ struct Level {
     gi: Gitignore,
 }
 
-enum Kind {
+pub(super) enum Kind {
     /// Symlink, junction, or any other name-surrogate reparse point.
     Link,
     Dir,
@@ -197,7 +218,7 @@ enum Kind {
 /// surrogate, so `is_dir()` / `is_file()` report its real type and it is
 /// treated as a normal file or folder; reading it may hydrate a cloud
 /// placeholder, which is acceptable. So no extra FFI is needed.
-fn kind_of(md: &Metadata) -> Kind {
+pub(super) fn kind_of(md: &Metadata) -> Kind {
     let ft = md.file_type();
     if ft.is_symlink() {
         return Kind::Link;
@@ -215,7 +236,7 @@ fn kind_of(md: &Metadata) -> Kind {
 /// that names are passed to the file system unchanged: without it Win32
 /// strips trailing dots and spaces (`"sp "` would open `"sp"`) and paths are
 /// limited to 260 characters (11.8).
-fn walk_root(root: &Path) -> PathBuf {
+pub(super) fn walk_root(root: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
@@ -242,6 +263,24 @@ fn walk_root(root: &Path) -> PathBuf {
     }
 }
 
+/// The inverse of [`walk_root`]: a plain path for verbatim (`\\?\`) disk
+/// and UNC paths. Git and relative `gitdir:` lines need a normal path (`..`
+/// is not resolved in a verbatim path). Other paths are returned unchanged.
+pub(crate) fn plain_path(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(s) = p.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    p.to_path_buf()
+}
+
 struct Child {
     /// Real path on disk (verbatim on Windows).
     abs: PathBuf,
@@ -255,6 +294,8 @@ struct Child {
 
 struct Walker<'a> {
     opts: &'a ScanOptions,
+    /// `"<repo path below the target>/"`, or empty for the target itself.
+    prefix: String,
     case_insensitive: bool,
     precompose: bool,
     info_exclude: Option<Gitignore>,
@@ -265,12 +306,12 @@ struct Walker<'a> {
     stack: Vec<Level>,
     entries: Vec<ScanEntry>,
     skipped: Vec<SkippedEntry>,
-    nested: Vec<NestedRepo>,
+    nested: Vec<(NestedRepo, PathBuf)>,
     warnings: Vec<ScanWarning>,
     gitignore_count: u64,
 }
 
-fn join_rel(parent: &str, name: &str) -> String {
+pub(super) fn join_rel(parent: &str, name: &str) -> String {
     if parent.is_empty() {
         name.to_string()
     } else {
@@ -278,7 +319,7 @@ fn join_rel(parent: &str, name: &str) -> String {
     }
 }
 
-fn nfc(s: &str) -> String {
+pub(super) fn nfc(s: &str) -> String {
     if is_nfc(s) {
         s.to_string()
     } else {
@@ -437,6 +478,15 @@ impl Walker<'_> {
     /// checked against the exclusion patterns; below that, ancestors were
     /// already checked on the way down.
     fn excluded(&self, key: &str, is_dir: bool, check_parents: bool) -> Option<SkipReason> {
+        // Exclusions are relative to the target folder (the repository may
+        // be below it).
+        let full;
+        let key = if self.prefix.is_empty() {
+            key
+        } else {
+            full = format!("{}{key}", self.prefix);
+            &full
+        };
         let path = Path::new(key);
         let check = |p: &Patterns| -> Option<String> {
             let m = if check_parents {
@@ -467,11 +517,14 @@ impl Walker<'_> {
             git::DotGit::Absent => false,
             git::DotGit::Repo { git_file } => {
                 let ignored = ignored(self);
-                self.nested.push(NestedRepo {
-                    path: c.path.clone(),
-                    git_file,
-                    ignored,
-                });
+                self.nested.push((
+                    NestedRepo {
+                        path: c.path.clone(),
+                        git_file,
+                        ignored,
+                    },
+                    c.abs.clone(),
+                ));
                 true
             }
             git::DotGit::Invalid { reason } => {
@@ -521,7 +574,10 @@ impl Walker<'_> {
 
         if let Some((children, _)) = self.list_dir(dir) {
             for c in children {
-                if dir.key.is_empty() && c.path.eq_ignore_ascii_case(RESERVED_DIR_NAME) {
+                if dir.key.is_empty()
+                    && self.prefix.is_empty()
+                    && c.path.eq_ignore_ascii_case(RESERVED_DIR_NAME)
+                {
                     let is_dir = c.md.is_dir();
                     self.skip(&c.path, is_dir, SkipReason::ReservedName);
                     continue;

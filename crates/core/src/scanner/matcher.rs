@@ -51,6 +51,9 @@ pub enum PathClass {
 
 pub struct PathMatcher {
     roots: Vec<PathBuf>,
+    /// `"<repo path below the target>/"`, or empty when the repository is
+    /// the target folder (see [`PathMatcher::for_repo`]).
+    prefix: String,
     options: ScanOptions,
     ignore_case: bool,
     precompose: bool,
@@ -88,6 +91,14 @@ impl PathMatcher {
     /// [`classify`](Self::classify) may use `root` as written or its
     /// canonical form (macOS reports `/private/var/...` for `/var/...`).
     pub fn new(root: &Path, options: &ScanOptions) -> Result<Self, ScanError> {
+        Self::for_repo(root, options, "")
+    }
+
+    /// The matcher of a repository at `prefix` below the target folder
+    /// (NFC, `/`-separated; `""` = the target itself), like the scan: the
+    /// backup exclusions match the target-relative path and the reserved
+    /// `.gitignored-backup` folder exists only directly under the target.
+    pub fn for_repo(root: &Path, options: &ScanOptions, prefix: &str) -> Result<Self, ScanError> {
         let repo = RepoInfo::discover(root)?;
         let ignore_case = match options.ignore_case {
             IgnoreCase::Auto => git::auto_ignore_case(root, &repo),
@@ -120,6 +131,11 @@ impl PathMatcher {
         }
         let mut m = Self {
             roots,
+            prefix: if prefix.is_empty() {
+                String::new()
+            } else {
+                format!("{prefix}/")
+            },
             options: options.clone(),
             ignore_case,
             precompose,
@@ -174,6 +190,11 @@ impl PathMatcher {
         true
     }
 
+    /// The repository folder as given to the constructor.
+    pub fn root(&self) -> &Path {
+        &self.roots[0]
+    }
+
     /// Whether `path` is the watched root itself.
     pub fn is_root(&self, path: &Path) -> bool {
         self.roots.iter().any(|r| r == path)
@@ -210,6 +231,10 @@ impl PathMatcher {
             }
         }
         None
+    }
+
+    fn is_reserved(&self, first: &str) -> bool {
+        self.prefix.is_empty() && first.eq_ignore_ascii_case(RESERVED_DIR_NAME)
     }
 
     fn is_dot_git(&self, name: &str) -> bool {
@@ -262,7 +287,8 @@ impl PathMatcher {
     }
 
     fn excluded(&self, key: &str, is_dir: bool) -> bool {
-        let path = Path::new(key);
+        let full = format!("{}{key}", self.prefix);
+        let path = Path::new(&full);
         self.presets
             .iter()
             .chain(std::iter::once(&self.custom))
@@ -332,8 +358,7 @@ impl PathMatcher {
         let Some(first) = comps.first() else {
             return false;
         };
-        if comps.iter().any(|c| self.is_dot_git(c)) || first.eq_ignore_ascii_case(RESERVED_DIR_NAME)
-        {
+        if comps.iter().any(|c| self.is_dot_git(c)) || self.is_reserved(first) {
             return false;
         }
         self.locate(&comps, is_dir) != Scope::Nested
@@ -358,7 +383,7 @@ impl PathMatcher {
                 PathClass::Irrelevant
             };
         }
-        if first.eq_ignore_ascii_case(RESERVED_DIR_NAME) {
+        if self.is_reserved(first) {
             return PathClass::Irrelevant;
         }
         if comps.iter().any(|c| self.is_dot_git(c)) {

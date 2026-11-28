@@ -144,6 +144,10 @@ pub fn run_setting(
         .manifest
         .take()
         .unwrap_or_else(|| Manifest::new(prep.backup_id));
+    // The repositories of this run (11.4); saved with the manifest.
+    if !plan.repos.is_empty() {
+        manifest.set_repos(plan.repos.clone());
+    }
     let report = run.execute(
         &mut prep,
         &plan,
@@ -817,6 +821,20 @@ impl<'r, 'e> Run<'r, 'e> {
                 )));
             }
         };
+        if scan.repos.is_empty() {
+            // Nothing to back up, and nothing may be deleted (11.6): a
+            // failure, not a silent success.
+            let detail = Some(format!(
+                "no Git repositories found in {}",
+                s.target_folder.display()
+            ));
+            return Err(Box::new(self.end_prepared(
+                prep,
+                LogStatus::Failed,
+                OutcomeReason::NoRepositories,
+                detail,
+            )));
+        }
         prep.scan = scan;
         Ok(prep)
     }
@@ -1092,5 +1110,6 @@ fn empty_scan(root: &Path) -> ScanResult {
         global_excludes_file: None,
         ignore_case: false,
         summary: Default::default(),
+        repos: Vec::new(),
     }
 }

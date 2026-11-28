@@ -1241,3 +1241,97 @@ pub(super) fn setting_update_refuses_a_changed_destination() {
     assert_eq!(u.apply_to_config(&mut cfg), ApplyResult::Applied);
     assert_eq!(cfg.backups[0].backup_id, u.backup_id);
 }
+
+// ------------------------------------------------- several repositories
+
+fn fake_repo(dir: &Path, gitignore: &str) {
+    let g = dir.join(".git");
+    fs::create_dir_all(g.join("objects")).unwrap();
+    fs::create_dir_all(g.join("refs")).unwrap();
+    fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(dir.join(".gitignore"), gitignore).unwrap();
+}
+
+/// A `C:\dev`-like target: two repositories (one nested in the other) and
+/// a file outside both, in Sync mode.
+fn multi_fixture() -> (Fx, BackupSetting) {
+    let (fx, mut s) = fixture();
+    let dev = fx._tmp.path().join("dev");
+    fake_repo(&dev.join("web"), ".env*\n");
+    put(&dev, "web/.env", "W=1");
+    put(&dev, "web/.env.keep", "K=1");
+    fake_repo(&dev.join("web/packages/api"), "*.local\n");
+    for i in 0..3 {
+        put(&dev, &format!("web/packages/api/{i}.local"), "L");
+    }
+    fake_repo(&dev.join("tools"), "out/\n");
+    put(&dev, "tools/out/a.bin", "bin");
+    put(&dev, "loose.env", "never backed up");
+    s.target_folder = dev;
+    s.mode = Mode::Sync;
+    (fx, s)
+}
+
+fn manifest_repos(fx: &Fx) -> Vec<String> {
+    let bytes = fs::read(fx.meta().join(MANIFEST_FILE_NAME)).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    serde_json::from_value(v["repos"].clone()).unwrap_or_default()
+}
+
+#[test]
+fn a_folder_of_repositories_is_backed_up_in_one_setting() {
+    let (fx, mut s) = multi_fixture();
+    first_run(&fx, &mut s);
+    let files: Vec<String> = user_files(&fx).into_keys().collect();
+    assert_eq!(
+        files,
+        [
+            "tools/out/a.bin",
+            "web/.env",
+            "web/.env.keep",
+            "web/packages/api/0.local",
+            "web/packages/api/1.local",
+            "web/packages/api/2.local",
+        ]
+    );
+    assert_eq!(manifest_repos(&fx), ["tools", "web", "web/packages/api"]);
+
+    // `tools` disappears and a file of `web` is deleted: only that file is
+    // moved aside; the vanished repository's backup stays.
+    fs::remove_dir_all(s.target_folder.join("tools")).unwrap();
+    fs::remove_file(s.target_folder.join("web/.env")).unwrap();
+    let rec = Rec::default();
+    let out = run(&fx, &mut s, Trigger::Schedule, &rec);
+    assert_eq!(out.status, LogStatus::Success, "{out:#?}");
+    let files = user_files(&fx);
+    assert!(files.contains_key("tools/out/a.bin"));
+    assert!(!files.contains_key("web/.env"));
+    assert!(
+        tree(&fx.meta().join("deleted"))
+            .keys()
+            .any(|k| k.ends_with("web/.env"))
+    );
+    // Still recorded, so it stays held next time too.
+    assert_eq!(manifest_repos(&fx), ["tools", "web", "web/packages/api"]);
+}
+
+#[test]
+fn a_target_without_repositories_fails_and_deletes_nothing() {
+    let (fx, mut s) = multi_fixture();
+    first_run(&fx, &mut s);
+    let before = user_files(&fx);
+    for r in ["web/packages/api", "web", "tools"] {
+        fs::remove_dir_all(s.target_folder.join(r).join(".git")).unwrap();
+    }
+    for trigger in [Trigger::Manual, Trigger::Schedule] {
+        let rec = Rec::default();
+        let out = run(&fx, &mut s, trigger, &rec);
+        assert_eq!(out.status, LogStatus::Failed, "{out:#?}");
+        assert_eq!(out.reason, Some(OutcomeReason::NoRepositories));
+        assert!(out.should_notify(NotificationLevel::FailuresOnly));
+        assert_eq!(user_files(&fx), before);
+        assert!(!fx.lock_exists());
+    }
+    let end = last_local_end(&fx, &s);
+    assert_eq!(end.status, LogStatus::Failed);
+}

@@ -141,6 +141,10 @@ struct ManifestFile {
     updated_at: OffsetDateTime,
     #[serde(default)]
     rebuilt: bool,
+    /// Repositories (paths below the target folder) of the last run; absent
+    /// in 1.0 manifests (= only the target folder itself, `""`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    repos: Vec<String>,
     entries: Vec<ManifestEntry>,
 }
 
@@ -152,6 +156,8 @@ pub struct Manifest {
     /// NFC stored_name -> path, to keep stored names unique.
     stored: BTreeMap<String, String>,
     rebuilt: bool,
+    /// See [`Manifest::repos`].
+    repos: Vec<String>,
 }
 
 impl Manifest {
@@ -161,7 +167,30 @@ impl Manifest {
             entries: BTreeMap::new(),
             stored: BTreeMap::new(),
             rebuilt: false,
+            repos: Vec::new(),
         }
+    }
+
+    /// The repositories of the target folder (paths below it, NFC; `""` is
+    /// the target itself) that the last run saw, plus those that vanished
+    /// while their files are still recorded (11.4, 11.6). Each entry belongs
+    /// to the repository with the longest matching path prefix. A manifest
+    /// without the list (1.0, or rebuilt) means the target folder itself:
+    /// `[""]`.
+    pub fn repos(&self) -> Vec<String> {
+        if self.repos.is_empty() {
+            vec![String::new()]
+        } else {
+            self.repos.clone()
+        }
+    }
+
+    /// Replaces the repository list (sorted, duplicates removed). An empty
+    /// list is stored as absent (= `[""]`).
+    pub fn set_repos(&mut self, mut repos: Vec<String>) {
+        repos.sort();
+        repos.dedup();
+        self.repos = repos;
     }
 
     pub fn backup_id(&self) -> Uuid {
@@ -252,6 +281,7 @@ impl Manifest {
             backup_id: self.backup_id,
             updated_at: now,
             rebuilt: self.rebuilt,
+            repos: self.repos.clone(),
             entries: self.entries.values().cloned().collect(),
         };
         let bytes = serde_json::to_vec_pretty(&file)?;
@@ -280,6 +310,7 @@ impl Manifest {
         }
         let mut m = Manifest::new(file.backup_id);
         m.rebuilt = file.rebuilt;
+        m.set_repos(file.repos);
         for e in file.entries {
             if let Some(prev) = m.insert(e)? {
                 return Err(ManifestError::DuplicatePath(prev.path));
@@ -819,6 +850,38 @@ mod tests {
                 .unwrap()
                 .is_rebuilt()
         );
+    }
+
+    #[test]
+    fn repos_round_trip_and_legacy_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let p = dir.path().join(MANIFEST_FILE_NAME);
+        // A 1.0 manifest has no "repos": the target folder itself.
+        fs::write(&p, file_json(id, &json_entry("a", "a"))).unwrap();
+        let mut m = Manifest::load(dir.path(), id).unwrap().unwrap();
+        assert_eq!(m.repos(), [""]);
+        // Saving it unchanged does not add the key.
+        m.save(dir.path()).unwrap();
+        assert!(!fs::read_to_string(&p).unwrap().contains("\"repos\""));
+
+        m.set_repos(vec![
+            "web/app".into(),
+            String::new(),
+            "api".into(),
+            "api".into(),
+        ]);
+        assert_eq!(m.repos(), ["", "api", "web/app"]);
+        m.save(dir.path()).unwrap();
+        let text = fs::read_to_string(&p).unwrap();
+        assert!(text.contains("\"repos\""), "{text}");
+        let mut l = Manifest::load(dir.path(), id).unwrap().unwrap();
+        assert_eq!(l.repos(), ["", "api", "web/app"]);
+        assert_eq!(l.len(), 1);
+
+        // An empty list is stored as absent.
+        l.set_repos(Vec::new());
+        assert_eq!(l.repos(), [""]);
     }
 
     #[test]

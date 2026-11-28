@@ -99,7 +99,7 @@ fn scan_options() -> ScanOptions {
 
 fn shared(root: &Path) -> Shared {
     Shared {
-        matcher: PathMatcher::new(root, &scan_options()).unwrap(),
+        matcher: TargetMatcher::new(root, &scan_options()).unwrap(),
         debouncer: Debouncer::new(WAIT),
         dead: false,
     }
@@ -247,15 +247,17 @@ fn sync_starts_stops_and_restarts() {
 
 #[test]
 fn sync_reports_unwatchable_settings() {
-    let d = tempfile::tempdir().unwrap(); // not a Git repository
+    let d = tempfile::tempdir().unwrap();
     let mut m = WatchManager::new();
+    // A folder without repositories can be watched (one may appear).
     let s = setting(d.path());
-    let failed = m.sync(std::slice::from_ref(&s));
-    assert_eq!(failed.len(), 1);
-    assert_eq!(failed[0].0, s.id);
-    assert!(!m.is_watching(s.id));
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    assert!(m.is_watching(s.id));
     let missing = setting(&d.path().join("gone"));
-    assert_eq!(m.sync(std::slice::from_ref(&missing)).len(), 1);
+    let failed = m.sync(std::slice::from_ref(&missing));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, missing.id);
+    assert!(!m.is_watching(missing.id));
 }
 
 /// Real OS notifications. Windows (ReadDirectoryChangesW) is reliable here;
@@ -549,4 +551,139 @@ fn windows_short_names_in_events_are_resolved() {
     // A deleted file below a short-named folder resolves its existing part.
     let resolved = long_path(&short.join("gone.dat"));
     assert!(resolved.ends_with("a_rather_long_directory_name\\gone.dat"));
+}
+
+// ------------------------------------------------- several repositories
+
+fn fake_repo(dir: &Path, gitignore: &str) {
+    let g = dir.join(".git");
+    fs::create_dir_all(g.join("objects")).unwrap();
+    fs::create_dir_all(g.join("refs")).unwrap();
+    fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(dir.join(".gitignore"), gitignore).unwrap();
+}
+
+#[test]
+fn events_are_routed_to_the_repository_holding_the_path() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("web"), "*.env\n");
+    fake_repo(&t.join("tools/cli"), "*.log\n");
+    // Nested inside `web`, with its own rules.
+    fake_repo(&t.join("web/vendor/lib"), "*.bin\n");
+    let t0 = Instant::now();
+    let mut s = shared(t);
+    assert_eq!(s.matcher.repo_count(), 3);
+    let c = |s: &mut Shared, p: &str| s.matcher.classify(&t.join(p), Some(false));
+    assert_eq!(c(&mut s, "web/a.env"), PathClass::Relevant);
+    assert_eq!(c(&mut s, "web/a.log"), PathClass::Irrelevant);
+    assert_eq!(c(&mut s, "tools/cli/a.log"), PathClass::Relevant);
+    assert_eq!(c(&mut s, "tools/cli/a.env"), PathClass::Irrelevant);
+    // The nested repository's rules, not the outer one's.
+    assert_eq!(c(&mut s, "web/vendor/lib/x.bin"), PathClass::Relevant);
+    assert_eq!(c(&mut s, "web/vendor/lib/x.env"), PathClass::Irrelevant);
+    assert_eq!(
+        c(&mut s, "web/vendor/lib/.gitignore"),
+        PathClass::IgnoreRules
+    );
+    assert_eq!(
+        c(&mut s, "tools/cli/.git/info/exclude"),
+        PathClass::InfoExclude
+    );
+    // Outside every repository: never backed up.
+    assert_eq!(c(&mut s, "notes.env"), PathClass::Irrelevant);
+    assert_eq!(c(&mut s, "tools/x.log"), PathClass::Irrelevant);
+    process_event(&mut s, create(&t.join("tools/x.log")), t0);
+    process_event(&mut s, create(&t.join("web/x.log")), t0);
+    assert!(!s.debouncer.is_pending());
+    process_event(&mut s, create(&t.join("tools/cli/x.log")), t0);
+    assert!(s.debouncer.is_pending());
+}
+
+#[test]
+fn a_new_or_removed_repository_triggers_rediscovery() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("a"), "*.env\n");
+    let t0 = Instant::now();
+    let mut s = shared(t);
+    assert_eq!(s.matcher.repo_count(), 1);
+    // `git init` in a new folder.
+    fake_repo(&t.join("b"), "*.env\n");
+    process_event(
+        &mut s,
+        ev(EventKind::Create(CreateKind::Folder), &t.join("b/.git")),
+        t0,
+    );
+    assert!(s.debouncer.is_pending());
+    assert!(s.matcher.needs_rediscovery());
+    // Before the rediscovery `b` is outside every repository.
+    assert_eq!(
+        s.matcher.classify(&t.join("b/x.env"), Some(false)),
+        PathClass::Irrelevant
+    );
+    s.matcher.rediscover().unwrap();
+    assert_eq!(s.matcher.repo_count(), 2);
+    assert_eq!(
+        s.matcher.classify(&t.join("b/x.env"), Some(false)),
+        PathClass::Relevant
+    );
+    // Routine changes inside a known `.git` do not count.
+    let mut s = shared(t);
+    process_event(
+        &mut s,
+        ev(EventKind::Modify(ModifyKind::Any), &t.join("a/.git")),
+        t0,
+    );
+    process_event(&mut s, create(&t.join("a/.git/index.lock")), t0);
+    process_event(&mut s, create(&t.join("a/.git/HEAD")), t0);
+    assert!(!s.debouncer.is_pending());
+    assert!(!s.matcher.needs_rediscovery());
+    // A removed repository.
+    fs::remove_dir_all(t.join("a/.git")).unwrap();
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Folder), &t.join("a/.git")),
+        t0,
+    );
+    assert!(s.debouncer.is_pending());
+    s.matcher.rediscover().unwrap();
+    assert_eq!(s.matcher.repo_count(), 1);
+    // A folder moved in outside the repositories may bring repositories.
+    let mut s = shared(t);
+    fs::create_dir_all(t.join("incoming/c")).unwrap();
+    fake_repo(&t.join("incoming/c"), "*.env\n");
+    process_event(
+        &mut s,
+        ev(
+            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
+            &t.join("incoming"),
+        ),
+        t0,
+    );
+    assert!(s.debouncer.is_pending());
+    assert!(s.matcher.needs_rediscovery());
+}
+
+#[test]
+fn poll_rediscovers_repositories() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    let mut m = WatchManager::new();
+    let s = setting(t);
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    fake_repo(&t.join("r"), "*.env\n");
+    {
+        let w = m.watches.get(&s.id).unwrap();
+        process_event(
+            &mut lock(&w.shared),
+            ev(EventKind::Create(CreateKind::Folder), &t.join("r/.git")),
+            Instant::now(),
+        );
+    }
+    m.poll(Instant::now());
+    let w = m.watches.get(&s.id).unwrap();
+    let sh = lock(&w.shared);
+    assert_eq!(sh.matcher.repo_count(), 1);
+    assert!(!sh.matcher.needs_rediscovery());
 }

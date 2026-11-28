@@ -531,6 +531,9 @@ pub enum OutcomeReason {
     DestinationChanged,
     /// The target folder could not be scanned.
     SourceUnavailable,
+    /// The target folder holds no Git repository (11.2): nothing is backed
+    /// up and nothing is deleted.
+    NoRepositories,
     ManifestUnreadable,
     ManifestRebuildFailed,
     CancelledByUser,
@@ -571,6 +574,7 @@ impl OutcomeReason {
             Self::IdentityCorrupt => "identity_corrupt",
             Self::DestinationChanged => "destination_changed",
             Self::SourceUnavailable => "source_unavailable",
+            Self::NoRepositories => "no_repositories",
             Self::ManifestUnreadable => "manifest_unreadable",
             Self::ManifestRebuildFailed => "manifest_rebuild_failed",
             Self::CancelledByUser => "cancelled_by_user",
