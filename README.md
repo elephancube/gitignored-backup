@@ -12,9 +12,27 @@ The app talks to no server. Getting the files to the cloud is left to your sync 
 
 ## Screenshots
 
-<!-- TODO: add screenshots (dashboard, backup settings, restore) under docs/images/ and link them here. -->
+**Dashboard**: the state of every setting and the daily changes.
 
-Screenshots will be added.
+![Dashboard](docs/images/dashboard.en.png)
+
+**Backup settings**: target, destination, mode and schedule of each setting.
+
+![Backup settings](docs/images/settings.en.png)
+
+**Preview**: the repositories found in the target folder and what a run would back up, before anything is written.
+
+![Preview](docs/images/preview.en.png)
+
+**History**: every run with its changes and the number of secret-looking files.
+
+![History](docs/images/history.en.png)
+
+**Restore**: pick files and restore points, back to the original folder or another one.
+
+![Restore](docs/images/restore.en.png)
+
+The screenshots show dummy data.
 
 ## Features
 
