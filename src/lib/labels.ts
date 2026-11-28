@@ -109,6 +109,19 @@ export function holdLabel(h: { kind: string; count?: number }): string {
   return tCode("hold", h.kind, h.kind, { count: h.count ?? 0 });
 }
 
+/** Why one repository's files are kept (spec 11.6). */
+export function repoHoldLabel(r: api.RepoHoldReason): string {
+  return tCode("repoHold", r.kind, r.kind, {
+    count: "count" in r ? r.count : 0,
+    message: "message" in r ? r.message : "",
+  });
+}
+
+/** A repository path below the target folder; "" is the folder itself. */
+export function repoPathLabel(path: string): string {
+  return path === "" ? t("repo.root") : path;
+}
+
 /** A validation issue: our own text for known kinds, else the backend's English. */
 export function issueLabel(i: api.Issue): string {
   const params: Record<string, string | number> = {};

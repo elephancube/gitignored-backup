@@ -216,6 +216,13 @@ fn reason_text(lang: Lang, reason: &OutcomeReason) -> String {
                 "the target folder cannot be read"
             }
         }
+        R::NoRepositories => {
+            if ja {
+                "対象フォルダーに Git リポジトリが見つかりません"
+            } else {
+                "no Git repositories found in the target folder"
+            }
+        }
         R::ManifestUnreadable | R::ManifestRebuildFailed => {
             if ja {
                 "保存先の管理情報を読み取れません"

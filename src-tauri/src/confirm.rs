@@ -16,7 +16,7 @@ use gitignored_backup_core::cloud::{self, CloudService};
 use gitignored_backup_core::config::BackupSetting;
 use gitignored_backup_core::crypto::{MIN_PASSPHRASE_CHARS, SecretString};
 use gitignored_backup_core::dest::BackupIdentity;
-use gitignored_backup_core::planner::DeletionHold;
+use gitignored_backup_core::planner::{DeletionHold, RepoHold};
 use gitignored_backup_core::runner::{ConfirmHook, ConfirmRequest, Decision, ReviewReason};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -80,6 +80,8 @@ pub enum ConfirmRequestDto {
         setting_id: Uuid,
         setting_name: String,
         holds: Vec<DeletionHold>,
+        /// Repositories whose orphans are not listed (11.6).
+        held_repos: Vec<RepoHold>,
         protected: usize,
         actions: Page,
         items: Page,
@@ -368,6 +370,7 @@ pub fn to_dto(request: &ConfirmRequest<'_>) -> (ConfirmRequestDto, PagedLists) {
                     setting_id,
                     setting_name,
                     holds: cleanup.holds.clone(),
+                    held_repos: cleanup.held_repos.clone(),
                     protected: cleanup.protected.len(),
                     actions: lists.page(ListKind::Actions, 0, FIRST_PAGE),
                     items: lists.page(ListKind::Items, 0, FIRST_PAGE),

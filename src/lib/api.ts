@@ -252,6 +252,35 @@ export interface PlanCounts {
   error: number;
 }
 
+/** Why one repository's deletions are held (spec 11.6). */
+export type RepoHoldReason =
+  | { kind: "missing" }
+  | { kind: "unreadable"; message: string }
+  | { kind: "no_ignored_files" }
+  | { kind: "no_gitignore" }
+  | { kind: "scan_warnings"; count: number };
+
+/** A repository whose files are kept instead of moved aside. */
+export interface RepoHold {
+  /** Path below the target folder; "" is the target folder itself. */
+  path: string;
+  reasons: RepoHoldReason[];
+  held: number;
+}
+
+/** One repository found in the target folder (spec 11.2). */
+export interface PreviewRepo {
+  /** Path below the target folder; "" is the target folder itself. */
+  path: string;
+  git_file: boolean;
+  file_count: number;
+  total_size: number;
+  secret_count: number;
+  gitignore_found: boolean;
+  warning_count: number;
+  error: string | null;
+}
+
 export interface PlanSummary {
   first_run: boolean;
   mode: Mode;
@@ -265,6 +294,8 @@ export interface PlanSummary {
     min_count: number;
     exceeds_threshold: boolean;
     protected: string[];
+    /** Repositories whose deletions are held (absent in older payloads). */
+    held_repos?: RepoHold[];
   };
   verdict: { verdict: "proceed" | "needs_confirmation" | "abort"; reason?: { kind: string } };
   notes: { kind: string }[];
@@ -288,7 +319,8 @@ export interface Preview {
   gitignore_count: number;
   global_excludes_file: Path | null;
   warnings: { path: string | null; message: string }[];
-  nested_repos: { path: string; git_file: boolean; ignored: boolean }[];
+  /** Every repository found in the target folder, in path order. */
+  repos: PreviewRepo[];
   secrets: string[];
   destination: { state: string; message: string | null; suggested_name: string | null };
   /** The destination is inside a cloud sync folder (11.16). */
@@ -486,6 +518,7 @@ export type ConfirmRequest =
       setting_id: Uuid;
       setting_name: string;
       holds: { kind: string }[];
+      held_repos: RepoHold[];
       protected: number;
       actions: Page<PlanAction>;
       items: Page<PlanItem>;

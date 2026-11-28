@@ -55,7 +55,10 @@ const counts = {
 const planCounts = { add: 2, update: 1, refresh: 0, create_dir: 0, retire: 1, delete: 3, forget: 0, unchanged: 5, skip: 1, warn: 0, error: 0 };
 const summary = {
   first_run: false, mode: "sync", counts: planCounts, bytes_to_write: 2048,
-  deletion: { holds: [], count: 3, manifest_count: 8, threshold_percent: 30, min_count: 1, exceeds_threshold: true, protected: [] },
+  deletion: {
+    holds: [], count: 3, manifest_count: 8, threshold_percent: 30, min_count: 1, exceeds_threshold: true, protected: [],
+    held_repos: [{ path: "tools/old", reasons: [{ kind: "missing" }], held: 4 }],
+  },
   verdict: { verdict: "needs_confirmation", reason: { kind: "too_many_deletions" } },
   notes: [], new_secrets: [".env"], action_count: 2, item_count: 1,
 };
@@ -91,7 +94,10 @@ function handler(cmd: string, args: unknown): unknown {
     case "get_setting":
       return setting;
     case "validate_setting":
-      return [{ severity: "warning", text: "uncertain", setting_id: ID, kind: "containment_uncertain" }];
+      return [
+        { severity: "warning", text: "uncertain", setting_id: ID, kind: "containment_uncertain" },
+        { severity: "warning", text: "no repos", setting_id: ID, kind: "no_repositories_found" },
+      ];
     case "get_status":
       return { paused: false, pause: null, not_before: null, current: null, queued: 0, watching: [], watch_errors: [], pending_confirmation: null, language: "en", warnings: ["no OS keychain"] };
     case "pending_confirmation":
@@ -130,7 +136,11 @@ function handler(cmd: string, args: unknown): unknown {
       return {
         preview_id: 7, setting_id: ID,
         scan: { file_count: 3, empty_dir_count: 0, total_size: 30, secret_count: 1, skipped_count: 1, nested_repo_count: 0 },
-        gitignore_found: true, gitignore_count: 1, global_excludes_file: null, warnings: [], nested_repos: [],
+        gitignore_found: true, gitignore_count: 1, global_excludes_file: null, warnings: [],
+        repos: [
+          { path: "", git_file: false, file_count: 2, total_size: 20, secret_count: 1, gitignore_found: true, warning_count: 0, error: null },
+          { path: "web/api", git_file: true, file_count: 1, total_size: 10, secret_count: 0, gitignore_found: false, warning_count: 1, error: null },
+        ],
         secrets: [".env"], destination: { state: "ok", message: null, suggested_name: null }, destination_cloud: "google_drive",
         plan: summary, notes: ["case_sensitivity_assumed"],
         entries: { list: "entries", offset: 0, total: 3, rows: [
@@ -272,6 +282,11 @@ describe("UI smoke test", () => {
     expect(text).toContain("It cannot be checked whether the destination and the folder overlap");
     expect(text).toContain("Keep your passphrase and key safe");
     expect(calls.some((c) => c.cmd === "validate_setting")).toBe(true);
+    // Any folder holding repositories is a valid target; none found yet is
+    // only a warning, and the old "must be a repository root" text is gone.
+    expect(text).toContain("A folder containing one or more Git repositories");
+    expect(text).toContain("No Git repositories were found in this folder yet");
+    expect(text).not.toContain("root of a Git repository");
   });
 
   it("shows the preview with the cloud warning and the tree", async () => {
@@ -284,6 +299,18 @@ describe("UI smoke test", () => {
     expect(text).toContain("Preview: myapp");
     expect(text).toContain("The destination is in a Google Drive folder");
     expect(text).toContain("preset JavaScript: node_modules/");
+    // The repositories found in the target folder.
+    expect(text).toContain("Repositories (2)");
+    expect(text).toContain("(the folder itself)");
+    expect(text).toContain("web/api");
+    expect(text).toContain("1 warning");
+    expect(text).toContain("no .gitignore");
+    expect(text).toContain("worktree or submodule");
+    expect(text).not.toContain("Nested repositories");
+    // Held repositories in the plan.
+    expect(text).toContain("The files of these repositories are kept");
+    expect(text).toContain("tools/old");
+    expect(text).toContain("the repository is no longer found");
   });
 
   it("shows history and a run log", async () => {
@@ -304,6 +331,9 @@ describe("UI smoke test", () => {
     const dlg = document.querySelector("dialog[open]") as HTMLDialogElement;
     expect(dlg).toBeTruthy();
     expect(dlg.textContent).toContain("Many files would be moved aside");
+    // Held repositories are listed in the review prompt.
+    expect(dlg.textContent).toContain("tools/old");
+    expect(dlg.textContent).toContain("4 kept");
     // The setting encrypts secret-looking files: no "plain text" claim.
     expect(dlg.textContent).not.toContain("plain text");
     expect(dlg.textContent).toContain("These files are encrypted with this setting.");

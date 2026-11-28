@@ -9,6 +9,7 @@
   import Modal from "./Modal.svelte";
   import Notice from "./Notice.svelte";
   import PlanSummary from "./PlanSummary.svelte";
+  import HeldRepos from "./HeldRepos.svelte";
   import PlanRows from "./PlanRows.svelte";
   import PassphraseFields from "./PassphraseFields.svelte";
 
@@ -184,6 +185,7 @@
           <ul>{#each r.holds as h, i (i)}<li>{holdLabel(h as { kind: string; count?: number })}</li>{/each}</ul>
         </Notice>
       {/if}
+      <HeldRepos repos={r.held_repos ?? []} />
       {#if r.protected}<p class="muted">{t("prompt.orphan.protected", { n: num(r.protected) })}</p>{/if}
       <PlanRows actions={r.actions as api.Page<api.PlanAction>} items={r.items as api.Page<api.PlanItem>} fetch={fetchPage} />
       <div class="ack">

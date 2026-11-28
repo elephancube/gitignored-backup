@@ -6,7 +6,7 @@
   import { app } from "../lib/stores/app.svelte";
   import { router } from "../lib/stores/router.svelte";
   import { t, tn, tCode, num, bytes } from "../lib/i18n/index.svelte";
-  import { describeError, skipReasonLabel, destStateLabel, cloudLabel } from "../lib/labels";
+  import { describeError, skipReasonLabel, destStateLabel, cloudLabel, repoPathLabel } from "../lib/labels";
   import { runNow } from "../lib/actions";
   import { buildTree, visibleRows, type TreeNode } from "../lib/tree";
   import Notice from "../components/Notice.svelte";
@@ -126,12 +126,52 @@
         <div><dt>{t("preview.skipped")}</dt><dd>{num(sc.skipped_count)}</dd></div>
         <div><dt>{t("preview.gitignores")}</dt><dd>{num(preview.gitignore_count)}</dd></div>
       </dl>
-      {#if !preview.gitignore_found}<Notice tone="warning">{t("preview.noGitignore")}</Notice>{/if}
+      {#if !preview.repos.length}
+        <Notice tone="warning">{t("preview.noRepos")}</Notice>
+      {:else if !preview.gitignore_found}
+        <Notice tone="warning">{t("preview.noGitignore")}</Notice>
+      {/if}
       {#if preview.global_excludes_file}
         <p class="muted small-text">{t("preview.globalExcludes")} <span class="path">{preview.global_excludes_file}</span>
           {setting?.exclude_global_ignored ? t("preview.globalExcluded") : t("preview.globalIncluded")}</p>
       {/if}
     </section>
+
+    {#if preview.repos.length}
+      <section class="card">
+        <h2>{t("preview.reposTitle", { n: num(preview.repos.length) })}</h2>
+        <p class="muted">{t("preview.reposBody")}</p>
+        <table class="list compact repos">
+          <thead>
+            <tr>
+              <th>{t("preview.repoPath")}</th>
+              <th class="num">{t("preview.repoFiles")}</th>
+              <th class="num">{t("preview.repoSize")}</th>
+              <th>{t("preview.repoNotes")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each preview.repos as r (r.path)}
+              <tr>
+                <td class="path">{repoPathLabel(r.path)}</td>
+                <td class="num">{num(r.file_count)}</td>
+                <td class="num">{bytes(r.total_size)}</td>
+                <td class="small-text">
+                  {#if r.error}
+                    <span class="warn-text">{t("preview.repoError", { message: r.error })}</span>
+                  {:else}
+                    {#if r.warning_count}<span class="warn-text">{tn("preview.repoWarnings", r.warning_count)}</span>{/if}
+                    {#if !r.gitignore_found}<span class="muted">{t("preview.repoNoGitignore")}</span>{/if}
+                    {#if r.secret_count}<span class="secret-tag"><Icon name="secret" size={12} /> {num(r.secret_count)}</span>{/if}
+                    {#if r.git_file}<span class="muted">{t("preview.repoGitFile")}</span>{/if}
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
 
     <section class="card">
       <h2>{t("preview.destTitle")}</h2>
@@ -239,14 +279,6 @@
         <p class="muted">{t("preview.noSkipped")}</p>
       {/if}
     </section>
-
-    {#if preview.nested_repos.length}
-      <section class="card">
-        <h2>{t("preview.nestedTitle")}</h2>
-        <p class="muted">{t("preview.nestedBody")}</p>
-        <ul>{#each preview.nested_repos as r (r.path)}<li class="path">{r.path}</li>{/each}</ul>
-      </section>
-    {/if}
 
     {#if preview.warnings.length || preview.notes.length}
       <section class="card">

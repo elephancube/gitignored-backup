@@ -19,7 +19,7 @@ use gitignored_backup_core::dest::{self, DestCheck};
 use gitignored_backup_core::fsinfo;
 use gitignored_backup_core::manifest::Manifest;
 use gitignored_backup_core::planner::{self, DestInfo, RunContext, Trigger};
-use gitignored_backup_core::scanner::{self, NestedRepo, ScanSummary, ScanWarning};
+use gitignored_backup_core::scanner::{self, RepoScan, ScanSummary, ScanWarning};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -39,6 +39,35 @@ pub struct DestStatus {
     pub suggested_name: Option<String>,
 }
 
+/// One repository found in the target folder (11.2).
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewRepo {
+    /// Path below the target folder; `""` is the target itself.
+    pub path: String,
+    pub git_file: bool,
+    pub file_count: u64,
+    pub total_size: u64,
+    pub secret_count: u64,
+    pub gitignore_found: bool,
+    pub warning_count: u64,
+    pub error: Option<String>,
+}
+
+impl PreviewRepo {
+    fn of(r: &RepoScan) -> Self {
+        Self {
+            path: r.path.clone(),
+            git_file: r.git_file,
+            file_count: r.file_count,
+            total_size: r.total_size,
+            secret_count: r.secret_count,
+            gitignore_found: r.gitignore_found,
+            warning_count: r.warning_count,
+            error: r.error.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Preview {
     pub preview_id: u64,
@@ -48,7 +77,9 @@ pub struct Preview {
     pub gitignore_count: u64,
     pub global_excludes_file: Option<PathBuf>,
     pub warnings: Vec<ScanWarning>,
-    pub nested_repos: Vec<NestedRepo>,
+    /// Every repository found in the target folder, in path order. Empty:
+    /// the target holds no repository (a run fails).
+    pub repos: Vec<PreviewRepo>,
     /// Paths of the secret-looking files that would be backed up.
     pub secrets: Vec<String>,
     pub destination: DestStatus,
@@ -171,7 +202,7 @@ pub fn build_preview(
         gitignore_count: scan.gitignore_count,
         global_excludes_file: scan.global_excludes_file.clone(),
         warnings: scan.warnings.clone(),
-        nested_repos: scan.nested_repos.clone(),
+        repos: scan.repos.iter().map(PreviewRepo::of).collect(),
         secrets: scan
             .entries
             .iter()
@@ -247,6 +278,54 @@ mod tests {
         // Nothing was created: not the project folder, not the config dir.
         assert_eq!(fs::read_dir(&dest_root).unwrap().count(), 0);
         assert!(!config.exists());
+    }
+
+    fn fake_repo(dir: &std::path::Path, gitignore: &str) {
+        let g = dir.join(".git");
+        fs::create_dir_all(g.join("objects")).unwrap();
+        fs::create_dir_all(g.join("refs")).unwrap();
+        fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(dir.join(".gitignore"), gitignore).unwrap();
+    }
+
+    #[test]
+    fn preview_lists_the_repositories_of_the_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dev = tmp.path().join("dev");
+        fake_repo(&dev.join("a"), ".env\n");
+        fs::write(dev.join("a/.env"), "TOKEN=dummy").unwrap();
+        fake_repo(&dev.join("group/b"), "*.dat\n");
+        fs::write(dev.join("group/b/x.dat"), "12345").unwrap();
+        fs::create_dir_all(dev.join("group/b/bad/.git")).unwrap();
+        let setting = BackupSetting::new(&dev, tmp.path().join("missing"));
+        let (p, _) = build_preview(
+            &setting,
+            &AppSettings::default(),
+            tmp.path(),
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        let paths: Vec<&str> = p.repos.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, ["a", "group/b"]);
+        assert_eq!(p.repos[0].file_count, 1);
+        assert_eq!(p.repos[0].secret_count, 1);
+        assert_eq!(p.repos[1].total_size, 5);
+        assert_eq!(p.repos[1].warning_count, 1);
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!(json["repos"][1]["path"], "group/b");
+
+        // A folder without repositories previews as empty, not as an error.
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let setting = BackupSetting::new(&empty, tmp.path().join("missing"));
+        let (p, _) = build_preview(
+            &setting,
+            &AppSettings::default(),
+            tmp.path(),
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        assert!(p.repos.is_empty());
     }
 
     #[test]

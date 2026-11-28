@@ -4,6 +4,7 @@
   import { t, num, bytes } from "../lib/i18n/index.svelte";
   import { holdLabel } from "../lib/labels";
   import Notice from "./Notice.svelte";
+  import HeldRepos from "./HeldRepos.svelte";
 
   let { summary }: { summary: api.PlanSummary } = $props();
   let c = $derived(summary.counts);
@@ -35,6 +36,7 @@
     </ul>
   </Notice>
 {/if}
+<HeldRepos repos={summary.deletion.held_repos ?? []} />
 {#if summary.deletion.exceeds_threshold}
   <Notice tone="warning" title={t("plan.thresholdTitle")}>
     {t("plan.thresholdBody", {

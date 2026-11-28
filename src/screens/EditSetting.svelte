@@ -101,7 +101,8 @@
   const FIELD_OF: Record<string, string> = {
     empty_name: "name",
     empty_target_folder: "target",
-    target_not_repo_root: "target",
+    target_unavailable: "target",
+    no_repositories_found: "target",
     target_inside_dest: "target",
     target_inside_other_destination: "target",
     empty_dest_root: "dest",
