@@ -6,7 +6,7 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に基づき、バージョン番号は[セマンティック バージョニング](https://semver.org/lang/ja/)に従います。
 
-## [1.0.0] - 未リリース
+## [1.0.0] - 2026-11-28
 
 最初のリリースです。v1.0 は GitHub Releases でのみ配布し、コード署名と公証は行いません。
 
