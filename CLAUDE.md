@@ -9,7 +9,7 @@ gitignored-backup is an offline desktop app (Tauri 2 + Rust + Svelte 5) that bac
 
 ## Language
 
-- App UI, notifications and text logs are English by default, with a Japanese option.
+- App UI, notifications and text logs match the OS language by default (`auto`: Japanese on a Japanese OS, otherwise English); English or Japanese can be pinned in settings.
 - Public docs are English-first. Each has a Japanese counterpart named `*.ja.md` (e.g. `README.md` / `README.ja.md`, `docs/spec.md` / `docs/spec.ja.md`), kept in sync in the same PR.
 - Code comments, commit messages and PR descriptions are in English.
 - JSON keys and identifiers are in English.

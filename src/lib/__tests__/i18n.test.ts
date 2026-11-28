@@ -51,3 +51,20 @@ describe("message catalog", () => {
     for (const k of need) expect(Object.keys(en), k).toContain(k);
   });
 });
+
+describe("language resolution", () => {
+  it("renders Japanese for auto on a Japanese OS and English otherwise", async () => {
+    const m = await import("../i18n/index.svelte");
+    m.setLanguage("auto");
+    m.setOsLanguage("ja");
+    expect(m.i18n.lang).toBe("ja");
+    expect(m.t("app.languageAuto", { lang: "日本語" })).toBe(ja["app.languageAuto"].replace("{lang}", "日本語"));
+    m.setOsLanguage("en");
+    expect(m.i18n.lang).toBe("en");
+    expect(m.t("app.languageAuto", { lang: "English" })).toBe("Match OS (English)");
+    m.setLanguage("ja");
+    expect(m.i18n.lang).toBe("ja");
+    m.setLanguage("auto");
+    m.setOsLanguage(null);
+  });
+});

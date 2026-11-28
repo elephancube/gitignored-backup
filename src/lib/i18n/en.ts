@@ -704,7 +704,7 @@ export const en = {
   "app.autoStartHint": "Starts in the tray (menu bar) without a window, so scheduled backups run.",
   "app.autoStartMismatch": "The OS login item does not match this setting.",
   "app.language": "Display language",
-  "app.languageAuto": "Match the OS",
+  "app.languageAuto": "Match OS ({lang})",
   "app.languageHint": "Also used for notifications and text logs.",
   "app.notifications": "Notifications",
   "app.notifAll": "All results",

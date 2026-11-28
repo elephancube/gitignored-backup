@@ -131,8 +131,21 @@ export function interpolate(s: string, params?: Record<string, string | number>)
   );
 }
 
-/** The display language for a setting value (`auto`: the OS / webview language). */
-export function resolveLanguage(setting: "auto" | "en" | "ja", navigatorLanguage: string): Lang {
+/** `ja`, `ja-JP`, ... -> "ja"; anything else (or empty) -> "en". */
+export function langFromTag(tag: string | null | undefined): Lang {
+  return (tag ?? "").trim().toLowerCase().match(/^ja(?:[-_.]|$)/) ? "ja" : "en";
+}
+
+/**
+ * The display language for a setting value. `auto` uses the OS language the
+ * backend reports (`osLanguage`); until it is known, the webview language
+ * (which may not reflect the OS UI language) is only a fallback.
+ */
+export function resolveLanguage(
+  setting: "auto" | "en" | "ja",
+  navigatorLanguage: string,
+  osLanguage?: Lang | null,
+): Lang {
   if (setting === "en" || setting === "ja") return setting;
-  return navigatorLanguage.toLowerCase().startsWith("ja") ? "ja" : "en";
+  return osLanguage ?? langFromTag(navigatorLanguage);
 }

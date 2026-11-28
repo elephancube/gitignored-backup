@@ -45,7 +45,7 @@ fn app_settings_defaults_match_spec() {
     assert!(!a.auto_start);
     assert_eq!(a.notification, NotificationLevel::FailuresOnly);
     assert_eq!(a.log_retention_days, 90);
-    assert_eq!(a.language, Language::En);
+    assert_eq!(a.language, Language::Auto);
     assert_eq!(a.restore_conflict, RestoreConflict::Confirm);
     assert!(a.free_space_check);
     assert_eq!(a.min_free_bytes, 1 << 30);

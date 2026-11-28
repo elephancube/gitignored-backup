@@ -31,16 +31,16 @@ pub enum NotificationLevel {
     None,
 }
 
-/// UI language. The default is English (spec 11.1); Japanese is selected in
-/// the settings. `Auto` is kept as a non-default option: the UI resolves it
-/// from the OS language (Japanese OS -> ja, else en); only the choice is
-/// stored here.
+/// UI language. The default is `Auto` (spec 11.1): follow the OS language
+/// (Japanese OS -> ja, else en). English or Japanese can be pinned in the
+/// settings. The app resolves `Auto` (core stays free of OS lookups); only the
+/// choice is stored here, and a stored value is never rewritten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
+    #[default]
     Auto,
     Ja,
-    #[default]
     En,
 }
 

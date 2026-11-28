@@ -214,7 +214,7 @@ A human-readable text log and machine-readable JSON Lines (one record per line) 
 2026-11-26 08:30:12  End  Partial failure  Added 1 Updated 1 Deleted 0 Errors 1  Total 4.6 KB  Time 12.0s
 ```
 
-The text log is rendered from the same events as the JSON Lines file (which is the source of truth). Fixed words follow the language setting (English by default, Japanese when set to `ja`; `Auto` is treated as English); paths and error details are written as they are, with control characters escaped. Sizes are 1024-based (`1.2 KB`, `3.4 MB`).
+The text log is rendered from the same events as the JSON Lines file (which is the source of truth). Fixed words follow the language setting (default `Auto`: Japanese if the OS display language is Japanese, otherwise English; `en` / `ja` pin one; the app resolves `Auto` before the run); paths and error details are written as they are, with control characters escaped. Sizes are 1024-based (`1.2 KB`, `3.4 MB`).
 
 **File layout and retention**
 
@@ -359,7 +359,7 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 | Bundle identifier | `io.github.elephancube.gitignored-backup` |
 | Settings location | Tauri's app_config_dir (Windows: `%APPDATA%\io.github.elephancube.gitignored-backup\`, Mac: `~/Library/Application Support/io.github.elephancube.gitignored-backup/`) |
 | Multiple instances | Not allowed (launching a second instance brings the already-running window to the front) |
-| Default display language | English (can be switched to Japanese in settings) |
+| Default display language | Match OS (`auto`): Japanese if the OS display language is Japanese, otherwise English. English or Japanese can be pinned in settings |
 
 ### 11.2 gitignore interpretation
 

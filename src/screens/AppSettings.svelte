@@ -7,7 +7,7 @@
   import { router } from "../lib/stores/router.svelte";
   import { toast } from "../lib/stores/toasts.svelte";
   import { dialogs } from "../lib/stores/dialogs.svelte";
-  import { setLanguage, t, tn, num } from "../lib/i18n/index.svelte";
+  import { i18n, setLanguage, t, tn, num } from "../lib/i18n/index.svelte";
   import { describeError, importReasonLabel } from "../lib/labels";
   import Notice from "../components/Notice.svelte";
 
@@ -142,7 +142,7 @@
         <div class="field">
           <label for="a-lang">{t("app.language")}</label>
           <select id="a-lang" value={st.language} onchange={(e) => void patch({ language: (e.currentTarget as HTMLSelectElement).value as api.Language })}>
-            <option value="auto">{t("app.languageAuto")}</option>
+            <option value="auto">{t("app.languageAuto", { lang: i18n.autoLang === "ja" ? "日本語" : "English" })}</option>
             <option value="en">English</option>
             <option value="ja">日本語</option>
           </select>

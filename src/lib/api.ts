@@ -198,6 +198,8 @@ export interface AppInfo {
   warnings: string[];
   config_error: string | null;
   can_reset_config: boolean;
+  /** The OS UI language (what `auto` resolves to). */
+  os_language: "en" | "ja";
 }
 
 export type CloudService = "google_drive" | "dropbox" | "one_drive" | "i_cloud_drive" | "other";

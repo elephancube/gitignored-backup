@@ -24,7 +24,7 @@ First release. v1.0 is distributed through GitHub Releases only and is not code-
 - Dashboard, tray / menu bar residency, notifications, a destination free-space check, and warnings for settings that have not succeeded for a while.
 - Text and JSON Lines logs on the destination and on the PC, with retention.
 - Settings export / import.
-- English and Japanese UI.
+- English and Japanese UI (matches the OS language by default).
 - No network access: no HTTP client, no updater, a restrictive content security policy and capabilities, and `cargo deny` in CI.
 - Windows 11 and macOS builds (unsigned) published as GitHub Releases.
 

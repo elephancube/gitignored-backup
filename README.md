@@ -28,7 +28,7 @@ Screenshots will be added.
 - **Restore**: back to the original folder or another one, at the latest point or from a previous version or a moved-aside file. "Restore everything after `git clone`" brings back all missing files in one go. Nothing at the restore destination is deleted; an overwritten file is kept next to it.
 - **Safeguards**: backup exclusions (presets, custom patterns, size limit), secret detection with a suggestion to turn on encryption, a free-space check, warnings for settings that have not succeeded for a while, and logs both on the destination and on the PC.
 - **Dashboard** with the state of every setting, plus settings export / import.
-- **English and Japanese** UI.
+- **English and Japanese** UI (follows the OS language by default).
 
 The full specification is in [docs/spec.md](docs/spec.md) (Japanese: [docs/spec.ja.md](docs/spec.ja.md)).
 

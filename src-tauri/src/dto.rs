@@ -470,6 +470,8 @@ pub struct AppInfo {
     /// The broken file was set aside: starting with default settings is
     /// possible (`reset_config`).
     pub can_reset_config: bool,
+    /// The OS user interface language (what `auto` resolves to).
+    pub os_language: crate::i18n::Lang,
 }
 
 /// Validates a page request.

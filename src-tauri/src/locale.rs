@@ -3,7 +3,15 @@
 
 use gitignored_backup_core::config::AppSettings;
 
-/// Whether the OS user interface language is Japanese.
+/// Whether a language tag (`ja-JP`, `ja_JP.UTF-8`, `ja`) is Japanese.
+#[cfg_attr(windows, allow(dead_code))] // Windows asks the OS for a LANGID instead
+pub fn is_japanese_tag(tag: &str) -> bool {
+    let t = tag.trim().to_ascii_lowercase();
+    t == "ja" || t.starts_with("ja-") || t.starts_with("ja_") || t.starts_with("ja.")
+}
+
+/// Whether the OS user interface language is Japanese
+/// (`GetUserDefaultUILanguage`: the Windows display language).
 #[cfg(windows)]
 pub fn os_prefers_japanese() -> bool {
     // SAFETY: no arguments, returns a LANGID.
@@ -19,7 +27,7 @@ pub fn os_prefers_japanese() -> bool {
     let langs = objc2_foundation::NSLocale::preferredLanguages();
     langs
         .firstObject()
-        .is_some_and(|l| l.to_string().to_ascii_lowercase().starts_with("ja"))
+        .is_some_and(|l| is_japanese_tag(&l.to_string()))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -28,7 +36,7 @@ pub fn os_prefers_japanese() -> bool {
         .iter()
         .filter_map(|k| std::env::var(k).ok())
         .find(|v| !v.is_empty())
-        .is_some_and(|v| v.to_ascii_lowercase().starts_with("ja"))
+        .is_some_and(|v| is_japanese_tag(&v))
 }
 
 /// PC name for `backup.json` and the logs: the override or the environment
@@ -60,4 +68,19 @@ fn os_host_name() -> Option<String> {
 #[cfg(not(unix))]
 fn os_host_name() -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_japanese_tag;
+
+    #[test]
+    fn language_tags() {
+        for t in ["ja-JP", "ja", "ja_JP.UTF-8", "JA-jp"] {
+            assert!(is_japanese_tag(t), "{t}");
+        }
+        for t in ["en-US", "fr-FR", "", "jv-ID", "C"] {
+            assert!(!is_japanese_tag(t), "{t}");
+        }
+    }
 }

@@ -1,5 +1,5 @@
-// The UI message catalog (CLAUDE.md "Language": English by default, Japanese
-// selectable). `en` is the source of the keys; `ja` must have exactly the same
+// The UI message catalog (CLAUDE.md "Language": matches the OS by default,
+// English or Japanese can be pinned). `en` is the source of the keys; `ja` must have exactly the same
 // keys (checked by the type of `ja` and by i18n.test.ts). Components call
 // `t(key, params)` in their markup, which re-renders when the language changes.
 
@@ -13,16 +13,37 @@ export type Params = Record<string, string | number>;
 
 export const catalogs: Record<Lang, Record<Key, string>> = { en, ja };
 
+const navLang = () => globalThis.navigator?.language ?? "en";
+
 class I18n {
-  lang = $state<Lang>(f.resolveLanguage("auto", globalThis.navigator?.language ?? "en"));
+  lang = $state<Lang>(f.resolveLanguage("auto", navLang()));
+  /** The stored setting, kept to re-resolve when the OS language arrives. */
+  setting: "auto" | "en" | "ja" = "auto";
+  /** The OS language reported by the backend (null: not known yet). */
+  os = $state<Lang | null>(null);
+  /** What `auto` resolves to now. */
+  get autoLang(): Lang {
+    return f.resolveLanguage("auto", navLang(), this.os);
+  }
 }
 
 export const i18n = new I18n();
 
+function apply() {
+  i18n.lang = f.resolveLanguage(i18n.setting, navLang(), i18n.os);
+  if (typeof document !== "undefined") document.documentElement.lang = i18n.lang;
+}
+
 /** Applies the app setting (`auto` follows the OS language). */
 export function setLanguage(setting: "auto" | "en" | "ja") {
-  i18n.lang = f.resolveLanguage(setting, globalThis.navigator?.language ?? "en");
-  if (typeof document !== "undefined") document.documentElement.lang = i18n.lang;
+  i18n.setting = setting;
+  apply();
+}
+
+/** The OS language the backend resolved; `auto` uses it over the webview's. */
+export function setOsLanguage(os: Lang | null) {
+  i18n.os = os;
+  apply();
 }
 
 export function t(key: Key, params?: Params): string {

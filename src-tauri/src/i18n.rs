@@ -1,6 +1,7 @@
 //! The message catalog of every string the backend shows itself: the tray
-//! menu, OS notifications and native dialogs (CLAUDE.md "Language": English
-//! by default, Japanese when the setting is `ja`; `auto` follows the OS).
+//! menu, OS notifications and native dialogs (CLAUDE.md "Language": the
+//! default `auto` follows the OS language: Japanese on a Japanese OS, else
+//! English; `en` / `ja` pin one).
 //! The UI has its own catalog; this one is all the backend needs.
 
 use gitignored_backup_core::config::Language;
@@ -21,12 +22,25 @@ pub fn resolve(language: Language) -> Lang {
     match language {
         Language::En => Lang::En,
         Language::Ja => Lang::Ja,
-        Language::Auto => {
-            if crate::locale::os_prefers_japanese() {
-                Lang::Ja
-            } else {
-                Lang::En
-            }
+        Language::Auto => os_lang(),
+    }
+}
+
+/// The OS user interface language, reduced to a supported one.
+pub fn os_lang() -> Lang {
+    if crate::locale::os_prefers_japanese() {
+        Lang::Ja
+    } else {
+        Lang::En
+    }
+}
+
+impl Lang {
+    /// The same language as a stored setting value (never `Auto`).
+    pub fn as_setting(self) -> Language {
+        match self {
+            Lang::En => Language::En,
+            Lang::Ja => Language::Ja,
         }
     }
 }
@@ -368,5 +382,12 @@ mod tests {
     fn explicit_languages_resolve_without_the_os() {
         assert_eq!(resolve(Language::En), Lang::En);
         assert_eq!(resolve(Language::Ja), Lang::Ja);
+        assert_eq!(Lang::Ja.as_setting(), Language::Ja);
+        assert_eq!(Lang::En.as_setting(), Language::En);
+    }
+
+    #[test]
+    fn auto_follows_the_os_helper() {
+        assert_eq!(resolve(Language::Auto), os_lang());
     }
 }

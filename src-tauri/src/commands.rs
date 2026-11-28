@@ -74,6 +74,7 @@ pub async fn app_info(b: B<'_>) -> ApiResult<AppInfo> {
         warnings: crate::backend::lock(&b.warnings).clone(),
         config_error,
         can_reset_config: can_reset,
+        os_language: i18n::os_lang(),
     })
 }
 

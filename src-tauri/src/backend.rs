@@ -294,9 +294,12 @@ impl Backend {
     }
 
     pub fn setting(&self, id: Uuid) -> ApiResult<(BackupSetting, AppSettings)> {
-        let (s, app) = self
+        let (s, mut app) = self
             .config
             .read(|c| (c.backup(id).cloned(), c.app.clone()))?;
+        // `auto` is resolved here, once, so the text log, notifications and
+        // the UI all use the same OS language (core never looks at the OS).
+        app.language = i18n::resolve(app.language).as_setting();
         Ok((
             s.ok_or_else(|| ApiError::not_found(format!("setting {id}")))?,
             app,

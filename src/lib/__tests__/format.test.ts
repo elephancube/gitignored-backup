@@ -53,6 +53,17 @@ describe("format", () => {
     expect(f.resolveLanguage("en", "ja-JP")).toBe("en");
     expect(f.resolveLanguage("auto", "ja-JP")).toBe("ja");
     expect(f.resolveLanguage("auto", "de-DE")).toBe("en");
+    // The backend's OS language wins over the webview's.
+    expect(f.resolveLanguage("auto", "en-US", "ja")).toBe("ja");
+    expect(f.resolveLanguage("auto", "ja-JP", "en")).toBe("en");
+    expect(f.resolveLanguage("ja", "en-US", "en")).toBe("ja");
+  });
+
+  it("maps language tags", () => {
+    for (const [tag, want] of [["ja-JP", "ja"], ["ja", "ja"], ["JA_jp", "ja"], ["en-US", "en"], ["fr-FR", "en"], ["jv-ID", "en"], ["", "en"]] as const) {
+      expect(f.langFromTag(tag), tag).toBe(want);
+    }
+    expect(f.langFromTag(undefined)).toBe("en");
   });
 });
 

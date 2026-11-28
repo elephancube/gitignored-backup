@@ -706,7 +706,7 @@ export const ja: Record<keyof typeof en, string> = {
   "app.autoStartHint": "ウィンドウを開かずにトレイ（メニューバー）で起動し、予約したバックアップを実行します。",
   "app.autoStartMismatch": "OS のログイン項目がこの設定と一致していません。",
   "app.language": "表示言語",
-  "app.languageAuto": "OS に合わせる",
+  "app.languageAuto": "OS に合わせる（{lang}）",
   "app.languageHint": "通知とテキストのログにも使います。",
   "app.notifications": "通知",
   "app.notifAll": "すべての結果",

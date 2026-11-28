@@ -2,7 +2,7 @@
 // backend events (status, settings, runs, prompts, restore progress).
 
 import * as api from "../api";
-import { setLanguage } from "../i18n/index.svelte";
+import { setLanguage, setOsLanguage } from "../i18n/index.svelte";
 import { toast } from "./toasts.svelte";
 import { describeError } from "../labels";
 
@@ -73,6 +73,7 @@ class AppState {
   async refreshInfo() {
     try {
       this.info = await api.appInfo();
+      setOsLanguage(this.info.os_language);
       if (this.info.config_error) this.configError = this.info.config_error;
     } catch {
       /* shown elsewhere */

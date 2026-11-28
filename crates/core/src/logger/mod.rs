@@ -134,7 +134,8 @@ pub struct RunMeta {
     /// Local time of the start; its UTC offset decides the dates in names.
     pub started_at: OffsetDateTime,
     pub app_version: String,
-    /// `Auto` is treated as English (the UI resolves `Auto` itself).
+    /// The app resolves `Auto` from the OS language before the run; a stray
+    /// `Auto` is treated as English.
     pub language: Language,
 }
 
