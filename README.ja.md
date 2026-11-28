@@ -2,6 +2,8 @@
 
 [English](README.md) | 日本語
 
+Web サイト: <https://elephancube.github.io/gitignored-backup/ja/>
+
 # gitignored-backup
 
 Git は `.gitignore` に一致するファイル（`.env`、ローカル設定、アセットデータなど）を管理しません。そのため PC の故障や買い替えで失いやすく、新しい PC で `git clone` しても手元に戻ってきません。gitignored-backup は、まさにそうした「Git で無視されているファイル（.gitignore の対象）」（以下「無視ファイル」）だけを見つけ、フォルダ構成を保ったまま、指定したフォルダ（Google Drive や Dropbox の同期フォルダ、NAS、外付けディスクなど）へコピーします。

@@ -2,6 +2,8 @@ Back up files excluded by .gitignore (.env, local configs, assets) to Google Dri
 
 English | [日本語](README.ja.md)
 
+Website: <https://elephancube.github.io/gitignored-backup/>
+
 # gitignored-backup
 
 Git does not track files matched by `.gitignore`, such as `.env` files, local configs and asset data. They are easy to lose in a PC failure or a replacement, and they are not in the repository when you `git clone` on a new machine. gitignored-backup finds exactly those files (the "ignored files") and copies them, with their folder structure, to a folder you choose: a Google Drive or Dropbox sync folder, a NAS, or an external disk.

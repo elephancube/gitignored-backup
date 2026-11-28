@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>gitignored-backup：Git が無視するファイルをバックアップ</title>
+  <meta name="description" content=".gitignore で除外されたファイル（.env、ローカル設定、アセットなど）を、フォルダー構成を保ったまま Google Drive・Dropbox・NAS・外付けディスクにバックアップする、Windows / macOS 向けのオフラインデスクトップアプリです。">
+  <link rel="canonical" href="https://elephancube.github.io/gitignored-backup/ja/">
+  <link rel="alternate" hreflang="en" href="https://elephancube.github.io/gitignored-backup/">
+  <link rel="alternate" hreflang="ja" href="https://elephancube.github.io/gitignored-backup/ja/">
+  <link rel="alternate" hreflang="x-default" href="https://elephancube.github.io/gitignored-backup/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f141d" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="gitignored-backup">
+  <meta property="og:title" content="gitignored-backup：Git が無視するファイルをバックアップ">
+  <meta property="og:description" content=".env やローカル設定など、.gitignore で除外されたファイルを Google Drive・Dropbox・NAS・外付けディスクにバックアップ。Windows / macOS 向けのオフラインデスクトップアプリです。">
+  <meta property="og:url" content="https://elephancube.github.io/gitignored-backup/ja/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:image" content="https://elephancube.github.io/gitignored-backup/images/dashboard.ja.png">
+  <meta property="og:image:width" content="1100">
+  <meta property="og:image:height" content="720">
+  <meta property="og:image:alt" content="gitignored-backup のダッシュボード">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="gitignored-backup ホーム">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect class="tile" width="64" height="64" rx="14"/><path class="folder" d="M12 21a4 4 0 0 1 4-4h10.5l4.5 5h17a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z"/><path class="arrow" d="M32 28v12m-6-6 6 6 6-6"/></svg>
+        <span lang="en">gitignored-backup</span>
+      </a>
+      <nav class="site-nav" aria-label="メイン">
+        <ul>
+          <li class="section-link"><a href="#features">機能</a></li>
+          <li class="section-link"><a href="#download">ダウンロード</a></li>
+          <li class="section-link"><a href="#faq">よくある質問</a></li>
+          <li class="section-link"><a href="https://github.com/elephancube/gitignored-backup">GitHub</a></li>
+          <li class="lang"><a href="../" hreflang="en" lang="en">English</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <p class="eyebrow" lang="en">$ git status --ignored</p>
+        <h1 id="hero-title">Git が無視するファイルを、バックアップ。</h1>
+        <p class="lead"><code>.env</code>、ローカル設定、アセットデータなど、<code>.gitignore</code> で Git の管理から外したファイルを、フォルダー構成を保ったまま Google Drive や Dropbox の同期フォルダー、NAS、外付けディスクへコピーします。Windows / macOS 向けのオフラインデスクトップアプリです。</p>
+        <div class="actions">
+          <a class="button button-primary" href="https://github.com/elephancube/gitignored-backup/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
+            ダウンロード
+          </a>
+          <a class="button button-secondary" href="https://github.com/elephancube/gitignored-backup">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
+            GitHub で見る
+          </a>
+        </div>
+        <p class="meta">無料・オープンソース（MIT）・Windows 11 / macOS 対応・通信なし</p>
+        <figure class="hero-shot">
+          <img class="shot" src="../images/dashboard.ja.png" width="1100" height="720" alt="gitignored-backup のダッシュボード。すべてのバックアップ設定の状態と、日ごとの変化が表示されている。">
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="problem" aria-labelledby="problem-title">
+      <div class="wrap two-col">
+        <div>
+          <h2 id="problem-title">Git で無視されたファイルは、バックアップからも漏れる</h2>
+          <p>Git は <code>.gitignore</code> に一致するファイル（<code>.env</code>、ローカル設定、アセットデータなど）を管理しません。そのため PC の故障や買い替えで失いやすく、新しい PC で <code>git clone</code> しても手元に戻ってきません。</p>
+          <pre class="tree" aria-label="リポジトリの例：.env、config/local.json、assets/raw は Git で無視されている"><code>myapp/
+├ .gitignore
+├ package.json
+├ src/
+├ <span class="ignored">.env</span>
+├ <span class="ignored">config/local.json</span>
+└ <span class="ignored">assets/raw/</span></code></pre>
+          <p class="legend"><span class="swatch" aria-hidden="true"></span>Git で無視されたファイル：リポジトリにも、別の PC にもありません。</p>
+        </div>
+        <div>
+          <h2>そのファイルだけを、確実にコピー</h2>
+          <p>gitignored-backup は、Git で無視されているファイル（以下「無視ファイル」）だけを見つけ、フォルダー構成を保ったまま、指定したフォルダーへコピーします。</p>
+          <ul class="checklist">
+            <li>保存先は Google Drive や Dropbox の同期フォルダー、NAS、外付けディスクなど。</li>
+            <li>アプリ自体はどのサーバーとも通信しません。クラウドへの転送は同期アプリに任せます。</li>
+            <li>バックアップされたファイルは普通のファイルなので、アプリがなくても開けます。</li>
+            <li>新しい PC で <code>git clone</code> したあと、足りないファイルを一括で戻せます。</li>
+          </ul>
+          <p class="legend">名前は「gitignored なものの backup」という意味です。<code>.gitignore</code> ファイル自体をバックアップするアプリではありません。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">しくみと機能</h2>
+        <p class="section-intro">バックアップ設定は複数登録でき、対象・保存先・モード・スケジュールを設定ごとに決められます。アプリはシステムトレイ（メニューバー）に常駐し、すべての設定の状態を1つのダッシュボードで確認できます。</p>
+        <ul class="grid">
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span><code>.gitignore</code> を正しく解釈</span></h3>
+            <p>サブフォルダーの <code>.gitignore</code>、否定パターン（<code>!</code>）、<code>.git/info/exclude</code>、グローバルの ignore ファイルに対応します。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8M8 15h5"/></svg><span>複数のリポジトリをまとめて</span></h3>
+            <p>対象には1つのリポジトリも、<code>~/dev</code>（<code>C:\dev</code>）のようなフォルダーも指定できます。中のリポジトリを、どの深さにあっても、入れ子になっていても見つけ、それぞれの規則でバックアップします。リポジトリの外にあるファイルはバックアップしません。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span>上書きのみ / 同期</span></h3>
+            <ul>
+              <li><strong>上書きのみ</strong>（既定）：新規・更新ファイルをコピーします。元で削除されたファイルは保存先に残します。</li>
+              <li><strong>同期</strong>：削除も反映しますが、本当には消しません。元から無くなったファイルは <code>deleted/&lt;日時&gt;/</code> に退避します。対象が見つからない・空の場合は何も削除せず、退避が全体の 30% を超えるときは実行を止めて確認します。</li>
+            </ul>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>過去のバージョン</span></h3>
+            <p>上書き前のファイルを <code>versions/</code> に残します（既定は5世代）。<code>.env</code> を誤って書き換えても戻せます。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>任意の暗号化</span></h3>
+            <p><a href="https://age-encryption.org">age</a> 形式で暗号化できます（秘密情報らしいファイルのみ、または全ファイル）。バックアップの実行にパスフレーズは不要なので、スケジュール実行もそのまま動きます。標準の <code>age</code> コマンドでも復号できます。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span><code>git clone</code> 後の復元にも</span></h3>
+            <p>元のフォルダーまたは別のフォルダーへ、最新の状態、過去のバージョン、退避したファイルから復元できます。「<code>git clone</code> 後にまとめて復元」で、足りないファイルを一括で戻せます。復元先のファイルは削除せず、上書きするファイルは隣に残します。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>スケジュールとファイル監視</span></h3>
+            <p>手動・毎時・毎日・毎週・起動時から選べ、「ログイン時に起動」にも対応します。ファイル監視を有効にすると、保存の数分後に自動でバックアップします。スリープ中に逃した実行は、復帰後に実行します。</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v4M12 16h.01"/></svg><span>安全のための仕組み</span></h3>
+            <p>秘密情報らしいファイルを検出し、暗号化を提案します。除外設定（プリセット、独自パターン、サイズ上限）、空き容量チェック、長く成功していない設定への警告、保存先と PC の両方へのログもあります。</p>
+          </li>
+          <li class="card card-highlight">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8A15 15 0 0 0 11 4.8"/><path d="M12 20h.01"/></svg><span>通信しません</span></h3>
+            <p>テレメトリも、更新確認も、外部 API の呼び出しもありません。<code>.env</code> のようなファイルを扱うアプリなので、意図してオフラインに作っています。<a href="#no-network">確認する方法</a></p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots" aria-labelledby="screenshots-title">
+      <div class="wrap">
+        <h2 id="screenshots-title">スクリーンショット</h2>
+        <p class="section-intro">画面は日本語と英語に対応し、初期値は OS の言語に合わせます。</p>
+        <ul class="gallery">
+          <li>
+            <figure>
+              <img class="shot" src="../images/settings.ja.png" width="1100" height="720" loading="lazy" alt="バックアップ設定の画面。設定ごとの対象フォルダー、保存先、モード、スケジュールが表示されている。">
+              <figcaption><strong>バックアップ設定</strong>：設定ごとの対象・保存先・モード・スケジュール。</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="../images/preview.ja.png" width="1100" height="720" loading="lazy" alt="プレビューの画面。対象フォルダーで見つかったリポジトリと、バックアップされるファイルの一覧が表示されている。">
+              <figcaption><strong>プレビュー</strong>：対象フォルダーで見つかったリポジトリと、実行したときにバックアップする内容を、何も書き込まずに確認できます。</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="../images/history.ja.png" width="1100" height="720" loading="lazy" alt="履歴の画面。過去の実行ごとの変更と、秘密情報らしいファイルの数が表示されている。">
+              <figcaption><strong>履歴</strong>：実行ごとの変更と、秘密情報らしいファイルの数。</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="../images/restore.ja.png" width="1100" height="720" loading="lazy" alt="復元の画面。ファイルを選ぶツリーと、戻す時点・復元先フォルダーの選択が表示されている。">
+              <figcaption><strong>復元</strong>：ファイルと戻す時点を選び、元のフォルダーまたは別のフォルダーに戻します。</figcaption>
+            </figure>
+          </li>
+        </ul>
+        <p class="fineprint">画面の内容はダミーデータです。</p>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="download" aria-labelledby="download-title">
+      <div class="wrap">
+        <h2 id="download-title">ダウンロードとインストール</h2>
+        <p class="section-intro"><a href="https://github.com/elephancube/gitignored-backup/releases/latest">GitHub の最新リリース</a>から、お使いの OS 用のインストーラーをダウンロードします。</p>
+        <div class="downloads">
+          <section class="card" aria-labelledby="dl-windows">
+            <h3 id="dl-windows">Windows 11</h3>
+            <ul class="files">
+              <li><code>gitignored-backup_&lt;バージョン&gt;_x64-setup.exe</code>（インストーラー）</li>
+              <li><code>gitignored-backup_&lt;バージョン&gt;_x64_en-US.msi</code>（MSI パッケージ）</li>
+            </ul>
+            <p><strong>署名なしビルドの開き方（SmartScreen）</strong></p>
+            <p>「Windows によって PC が保護されました」と表示されたら、<strong>詳細情報</strong> をクリックし、<strong>実行</strong> をクリックします。</p>
+          </section>
+          <section class="card" aria-labelledby="dl-macos">
+            <h3 id="dl-macos">macOS</h3>
+            <ul class="files">
+              <li><code>gitignored-backup_&lt;バージョン&gt;_universal.dmg</code>（Apple Silicon・Intel 両対応）</li>
+            </ul>
+            <p><strong>署名なしビルドの開き方（Gatekeeper）</strong></p>
+            <ol>
+              <li>アプリを <code>アプリケーション</code> に移動して一度開きます。macOS に開けないと表示されます。</li>
+              <li><strong>システム設定 &gt; プライバシーとセキュリティ</strong> を開き、「セキュリティ」の欄で gitignored-backup の <strong>このまま開く</strong>（Open Anyway）をクリックし、パスワードで確認します。（古い macOS では、アプリを右クリックして <strong>開く</strong> を選ぶ方法もあります。）</li>
+              <li>上級者向け：ターミナルで隔離属性を外します。
+                <pre><code>xattr -dr com.apple.quarantine /Applications/gitignored-backup.app</code></pre>
+              </li>
+            </ol>
+          </section>
+        </div>
+        <div class="callout">
+          <p>v1.0 はコード署名・公証をしていません（v1.1 で対応予定）。そのため、初回起動時に OS が警告を表示します。これは想定どおりの動作です。</p>
+          <p>各リリースには SHA-256 チェックサムが載っています。ダウンロードしたファイルは、<code>Get-FileHash &lt;ファイル&gt;</code>（Windows PowerShell）または <code>shasum -a 256 &lt;ファイル&gt;</code>（macOS）の出力と照合して確認できます。</p>
+          <p>更新は手動です。Releases から新しいバージョンをダウンロードしてください。アプリが自分で更新を確認することはありません。</p>
+        </div>
+        <div class="callout">
+          <p><strong>対応 OS</strong>：Windows 11（Windows 10 は対象外）と、Apple がセキュリティ更新を提供している macOS。Intel Mac は、Intel に対応した macOS がセキュリティ更新を受けている間だけ対象です。macOS 版はビルドされ、CI の自動テストも通っていますが、実機の Mac での動作確認はまだ十分ではありません。問題を見つけたら <a href="https://github.com/elephancube/gitignored-backup/issues">GitHub Issues</a> で報告してください。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="no-network" aria-labelledby="no-network-title">
+      <div class="wrap two-col">
+        <div>
+          <h2 id="no-network-title">通信しないことを、自分で確かめられます</h2>
+          <p>gitignored-backup は一切ネットワーク通信を行いません。テレメトリも、更新確認も、外部 API の呼び出しもありません。言葉だけを信じていただく必要はありません。</p>
+          <ul class="checklist">
+            <li>アプリは HTTP クライアントを持ちません。HTTP 系・WebSocket 系のクレートを <code>deny.toml</code> で禁止し、CI で <code>cargo deny check</code> を実行しているので、依存に加わるとビルドが失敗します。</li>
+            <li>Tauri の <code>http</code>、<code>updater</code>、<code>shell</code>、<code>opener</code> プラグインは使いません。</li>
+            <li>CSP（コンテンツセキュリティポリシー）は外部への接続を許可せず、ウィンドウにはアプリ自身の画面しか表示できません。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>動作中のアプリで確認する</h3>
+          <ul class="checklist">
+            <li>Windows：Windows Defender ファイアウォールで送信をブロックするか、バックアップ実行中にリソースモニター（<code>resmon</code>）で確認します。</li>
+            <li>macOS：Little Snitch や LuLu を使うか、アプリのプロセスに <code>nettop</code> と <code>lsof -i</code> を実行します。</li>
+            <li>ソースから：<code>cargo deny check</code> を実行し、CSP と権限の設定を読んで確認します。</li>
+          </ul>
+          <p><a href="https://github.com/elephancube/gitignored-backup/blob/main/README.ja.md#通信しません">詳しい手順は README を参照</a></p>
+          <p class="legend">このページも同じ方針です。アクセス解析、Web フォント、スクリプトは使わず、ほかのサーバーから何も読み込みません。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="faq">
+        <h2 id="faq-title">よくある質問</h2>
+        <details>
+          <summary>ファイルをどこかにアップロードしますか？</summary>
+          <p>しません。指定したフォルダーへコピーするだけです。そのフォルダーが Google Drive や Dropbox の同期フォルダーなら、アップロードは同期アプリが行います。アプリ自体はどのサーバーとも通信しません。</p>
+        </details>
+        <details>
+          <summary><code>.gitignore</code> ファイルをバックアップするアプリですか？</summary>
+          <p>いいえ。<code>.gitignore</code> によって Git の管理から外されたファイルをバックアップします。<code>.gitignore</code> ファイル自体は、通常はリポジトリに含まれています。</p>
+        </details>
+        <details>
+          <summary>アプリがなくてもバックアップを開けますか？</summary>
+          <p>開けます。バックアップされたファイルは、元と同じフォルダー構成の普通のファイルです。暗号化したファイルは名前の末尾に <code>.age</code> が付き、標準の <code>age</code> コマンドとバックアップの <code>identity.age</code> で復号できます。</p>
+        </details>
+        <details>
+          <summary>暗号化のパスフレーズを忘れたら？</summary>
+          <p>パスフレーズを失うか、<code>identity.age</code>・<code>identity.age.bak</code>・エクスポートしたすべての鍵のコピーを失うと、暗号化したファイルは誰にも（開発者にも）復元できません。パスフレーズは必ず書き留め、「鍵のエクスポート」で別の場所にも控えを保管してください。</p>
+        </details>
+        <details>
+          <summary><code>backup-gitignored</code> とは何が違いますか？</summary>
+          <p><code>backup-gitignored</code> は、無視ファイルを zip にまとめる小さな単発のコマンドラインツールです。gitignored-backup は常駐する GUI アプリで、スケジュール、ファイル監視、安全な削除を備えた同期モード、過去のバージョン、任意の暗号化、復元、ダッシュボードを持ちます。一度きりの zip で足りるなら、単発の CLI のほうが手軽です。</p>
+        </details>
+        <details>
+          <summary>更新するには？</summary>
+          <p><a href="https://github.com/elephancube/gitignored-backup/releases/latest">GitHub Releases</a> から新しいバージョンをダウンロードしてください。アプリが自分で更新を確認することはありません。</p>
+        </details>
+        <details>
+          <summary>Windows 10 で使えますか？</summary>
+          <p>使えません。OS ベンダーがセキュリティ更新を提供しているバージョン（Windows 11 と現行の macOS）だけを対象にしています。</p>
+        </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <ul>
+        <li><a href="https://github.com/elephancube/gitignored-backup">GitHub</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/releases/latest">リリース</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/CHANGELOG.ja.md">変更履歴</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/SECURITY.ja.md">セキュリティポリシー</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/docs/spec.ja.md">仕様書</a></li>
+        <li><a href="../" hreflang="en" lang="en">English</a></li>
+      </ul>
+      <p>gitignored-backup は <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT ライセンス</a>で公開しています。</p>
+      <p>© 2026 elephancube</p>
+    </div>
+  </footer>
+</body>
+</html>

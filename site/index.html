@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>gitignored-backup: back up the files Git ignores</title>
+  <meta name="description" content="An offline desktop app for Windows and macOS that backs up the files excluded by .gitignore (.env, local configs, assets) to Google Drive, Dropbox, a NAS or an external disk, keeping the folder structure.">
+  <link rel="canonical" href="https://elephancube.github.io/gitignored-backup/">
+  <link rel="alternate" hreflang="en" href="https://elephancube.github.io/gitignored-backup/">
+  <link rel="alternate" hreflang="ja" href="https://elephancube.github.io/gitignored-backup/ja/">
+  <link rel="alternate" hreflang="x-default" href="https://elephancube.github.io/gitignored-backup/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f141d" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="gitignored-backup">
+  <meta property="og:title" content="gitignored-backup: back up the files Git ignores">
+  <meta property="og:description" content="Back up .env files, local configs and other files excluded by .gitignore to Google Drive, Dropbox, a NAS or an external disk. Offline desktop app for Windows and macOS.">
+  <meta property="og:url" content="https://elephancube.github.io/gitignored-backup/">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:image" content="https://elephancube.github.io/gitignored-backup/images/dashboard.en.png">
+  <meta property="og:image:width" content="1100">
+  <meta property="og:image:height" content="720">
+  <meta property="og:image:alt" content="The gitignored-backup dashboard">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="gitignored-backup home">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect class="tile" width="64" height="64" rx="14"/><path class="folder" d="M12 21a4 4 0 0 1 4-4h10.5l4.5 5h17a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z"/><path class="arrow" d="M32 28v12m-6-6 6 6 6-6"/></svg>
+        <span>gitignored-backup</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li class="section-link"><a href="#features">Features</a></li>
+          <li class="section-link"><a href="#download">Download</a></li>
+          <li class="section-link"><a href="#faq">FAQ</a></li>
+          <li class="section-link"><a href="https://github.com/elephancube/gitignored-backup">GitHub</a></li>
+          <li class="lang"><a href="ja/" hreflang="ja" lang="ja">日本語</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <p class="eyebrow">$ git status --ignored</p>
+        <h1 id="hero-title">Back up the files Git ignores</h1>
+        <p class="lead">gitignored-backup copies your <code>.env</code> files, local configs and asset data, everything that <code>.gitignore</code> keeps out of Git, to a Google Drive or Dropbox folder, a NAS or an external disk, keeping the folder structure. An offline desktop app for Windows and macOS.</p>
+        <div class="actions">
+          <a class="button button-primary" href="https://github.com/elephancube/gitignored-backup/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
+            Download
+          </a>
+          <a class="button button-secondary" href="https://github.com/elephancube/gitignored-backup">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
+            View on GitHub
+          </a>
+        </div>
+        <p class="meta">Free and open source (MIT) · Windows 11 and macOS · No network access</p>
+        <figure class="hero-shot">
+          <img class="shot" src="images/dashboard.en.png" width="1100" height="720" alt="The gitignored-backup dashboard, showing the state of every backup setting and the daily changes.">
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="problem" aria-labelledby="problem-title">
+      <div class="wrap two-col">
+        <div>
+          <h2 id="problem-title">Ignored by Git means missing from your backups</h2>
+          <p>Git does not track files matched by <code>.gitignore</code>, such as <code>.env</code> files, local configs and asset data. They are easy to lose in a PC failure or a replacement, and they are not in the repository when you <code>git clone</code> on a new machine.</p>
+          <pre class="tree" aria-label="Example repository: .env, config/local.json and assets/raw are ignored by Git"><code>myapp/
+├ .gitignore
+├ package.json
+├ src/
+├ <span class="ignored">.env</span>
+├ <span class="ignored">config/local.json</span>
+└ <span class="ignored">assets/raw/</span></code></pre>
+          <p class="legend"><span class="swatch" aria-hidden="true"></span>Ignored by Git: not in the repository, not on your other machine.</p>
+        </div>
+        <div>
+          <h2>gitignored-backup copies exactly those files</h2>
+          <p>It finds the files ignored by Git (the "ignored files") and copies them, with their folder structure, to a folder you choose.</p>
+          <ul class="checklist">
+            <li>A Google Drive or Dropbox sync folder, a NAS, or an external disk.</li>
+            <li>The app talks to no server. Getting the files to the cloud is left to your sync app.</li>
+            <li>Backed-up files are ordinary files, so you can open them without the app.</li>
+            <li>After <code>git clone</code> on a new machine, bring every missing file back in one go.</li>
+          </ul>
+          <p class="legend">The name means "backup of gitignored things". It does not back up the <code>.gitignore</code> file itself.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">How it works</h2>
+        <p class="section-intro">Register one or more backup settings, each with its own target, destination, mode and schedule. The app stays in the system tray / menu bar and shows the state of every setting on one dashboard.</p>
+        <ul class="grid">
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>Reads <code>.gitignore</code> properly</span></h3>
+            <p>Nested <code>.gitignore</code> files, negation (<code>!</code>), <code>.git/info/exclude</code> and the global ignore file.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8M8 15h5"/></svg><span>A whole folder of repositories</span></h3>
+            <p>Point a setting at one repository or at a folder such as <code>~/dev</code> (<code>C:\dev</code>). Every repository inside it is found, at any depth and also nested, and backed up with its own rules. Files outside the repositories are not backed up.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span>Overwrite or Sync</span></h3>
+            <ul>
+              <li><strong>Overwrite only</strong> (default): new and changed files are copied; files deleted at the source are kept.</li>
+              <li><strong>Sync</strong>: mirrors deletions, but never deletes for real. Files gone from the source are moved aside to <code>deleted/&lt;date&gt;/</code>. Nothing is deleted when the target is missing or empty, and a run stops and asks when more than 30% would be moved aside.</li>
+            </ul>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Versions</span></h3>
+            <p>The previous copy of an overwritten file is kept in <code>versions/</code> (5 generations by default), so a mistaken change to <code>.env</code> can be undone.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Optional encryption</span></h3>
+            <p>Encrypt files in the <a href="https://age-encryption.org">age</a> format: only secret-looking files, or all files. Backup runs never need the passphrase, so scheduled runs keep working. Files can also be decrypted with the standard <code>age</code> CLI.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Restore, even after <code>git clone</code></span></h3>
+            <p>Back to the original folder or another one, from the latest state, a previous version or a moved-aside file. "Restore everything after <code>git clone</code>" brings back all missing files in one go. Nothing at the destination is deleted; an overwritten file is kept next to it.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Schedules and file watching</span></h3>
+            <p>Manual, hourly, daily, weekly or at launch, with "launch at login". Optional file watching backs up a few minutes after a file is saved. A run missed during sleep is made up afterwards.</p>
+          </li>
+          <li class="card">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v4M12 16h.01"/></svg><span>Safeguards</span></h3>
+            <p>Detects secret-looking files and suggests turning on encryption. Backup exclusions (presets, custom patterns, size limit), a free-space check, warnings for settings that have not succeeded for a while, and logs on both the destination and the PC.</p>
+          </li>
+          <li class="card card-highlight">
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8A15 15 0 0 0 11 4.8"/><path d="M12 20h.01"/></svg><span>No network access</span></h3>
+            <p>No telemetry, no update checks, no calls to external APIs. The app handles files such as <code>.env</code>, so it is offline by design. <a href="#no-network">How to check</a>.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots" aria-labelledby="screenshots-title">
+      <div class="wrap">
+        <h2 id="screenshots-title">Screenshots</h2>
+        <p class="section-intro">The UI is in English and Japanese and follows the OS language by default.</p>
+        <ul class="gallery">
+          <li>
+            <figure>
+              <img class="shot" src="images/settings.en.png" width="1100" height="720" loading="lazy" alt="The backup settings screen with the target folder, destination, mode and schedule of a setting.">
+              <figcaption><strong>Backup settings</strong>: target, destination, mode and schedule of each setting.</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="images/preview.en.png" width="1100" height="720" loading="lazy" alt="The preview screen listing the repositories found in the target folder and the files a run would back up.">
+              <figcaption><strong>Preview</strong>: the repositories found in the target folder and what a run would back up, before anything is written.</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="images/history.en.png" width="1100" height="720" loading="lazy" alt="The history screen listing past runs with their changes and the number of secret-looking files.">
+              <figcaption><strong>History</strong>: every run with its changes and the number of secret-looking files.</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img class="shot" src="images/restore.en.png" width="1100" height="720" loading="lazy" alt="The restore screen with a file tree to pick files and a choice of restore point and destination folder.">
+              <figcaption><strong>Restore</strong>: pick files and restore points, back to the original folder or another one.</figcaption>
+            </figure>
+          </li>
+        </ul>
+        <p class="fineprint">The screenshots show dummy data.</p>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="download" aria-labelledby="download-title">
+      <div class="wrap">
+        <h2 id="download-title">Download and install</h2>
+        <p class="section-intro">Download the installer for your OS from the <a href="https://github.com/elephancube/gitignored-backup/releases/latest">latest release on GitHub</a>.</p>
+        <div class="downloads">
+          <section class="card" aria-labelledby="dl-windows">
+            <h3 id="dl-windows">Windows 11</h3>
+            <ul class="files">
+              <li><code>gitignored-backup_&lt;version&gt;_x64-setup.exe</code> (installer)</li>
+              <li><code>gitignored-backup_&lt;version&gt;_x64_en-US.msi</code> (MSI package)</li>
+            </ul>
+            <p><strong>Opening the unsigned build (SmartScreen)</strong></p>
+            <p>When "Windows protected your PC" appears, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+          </section>
+          <section class="card" aria-labelledby="dl-macos">
+            <h3 id="dl-macos">macOS</h3>
+            <ul class="files">
+              <li><code>gitignored-backup_&lt;version&gt;_universal.dmg</code> (Apple Silicon and Intel)</li>
+            </ul>
+            <p><strong>Opening the unsigned build (Gatekeeper)</strong></p>
+            <ol>
+              <li>Move the app to <code>Applications</code> and open it once. macOS refuses to open it.</li>
+              <li>Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll to the Security section, and click <strong>Open Anyway</strong> for gitignored-backup. Confirm with your password. (On older macOS versions you can instead right-click the app and choose <strong>Open</strong>.)</li>
+              <li>Advanced: remove the quarantine flag from a terminal.
+                <pre><code>xattr -dr com.apple.quarantine /Applications/gitignored-backup.app</code></pre>
+              </li>
+            </ol>
+          </section>
+        </div>
+        <div class="callout">
+          <p>v1.0 is not code-signed or notarized (planned for v1.1), so your OS warns you the first time you open it. This is expected.</p>
+          <p>Each release lists SHA-256 checksums. To verify a download, compare the output of <code>Get-FileHash &lt;file&gt;</code> (Windows PowerShell) or <code>shasum -a 256 &lt;file&gt;</code> (macOS) with the checksums.</p>
+          <p>Updates are manual: download the new version from Releases. The app never checks for updates.</p>
+        </div>
+        <div class="callout">
+          <p><strong>Supported OS</strong>: Windows 11 (Windows 10 is not supported) and the macOS versions that receive security updates from Apple. Intel Macs are supported while an Intel-capable macOS version still receives security updates. The macOS build is built and its automated tests pass in CI, but it has had little testing on real Macs; please report problems in <a href="https://github.com/elephancube/gitignored-backup/issues">GitHub Issues</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="no-network" aria-labelledby="no-network-title">
+      <div class="wrap two-col">
+        <div>
+          <h2 id="no-network-title">No network access. Check it yourself.</h2>
+          <p>gitignored-backup makes no network connections: no telemetry, no update checks, no calls to external APIs. You do not have to take our word for it.</p>
+          <ul class="checklist">
+            <li>The app has no HTTP client. HTTP and WebSocket crates are banned in <code>deny.toml</code>, and <code>cargo deny check</code> runs in CI, so adding one fails the build.</li>
+            <li>The Tauri <code>http</code>, <code>updater</code>, <code>shell</code> and <code>opener</code> plugins are not used.</li>
+            <li>The content security policy allows no external connections, and the window can show only the app itself.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Verify it on a running app</h3>
+          <ul class="checklist">
+            <li>Windows: block the program's outbound traffic in Windows Defender Firewall, or watch it in Resource Monitor (<code>resmon</code>) while a backup runs.</li>
+            <li>macOS: use Little Snitch or LuLu, or run <code>nettop</code> and <code>lsof -i</code> on the app's process.</li>
+            <li>From source: run <code>cargo deny check</code>, and read the CSP and the capabilities.</li>
+          </ul>
+          <p><a href="https://github.com/elephancube/gitignored-backup#no-network-access">Step-by-step instructions in the README</a></p>
+          <p class="legend">This page follows the same rule: no analytics, no web fonts, no scripts and nothing loaded from another server.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="faq">
+        <h2 id="faq-title">FAQ</h2>
+        <details>
+          <summary>Does it upload my files anywhere?</summary>
+          <p>No. It copies files to a folder you choose. If that folder is a Google Drive or Dropbox sync folder, your sync app does the upload. The app itself talks to no server.</p>
+        </details>
+        <details>
+          <summary>Does it back up the <code>.gitignore</code> file?</summary>
+          <p>No. It backs up the files that <code>.gitignore</code> excludes from Git. The <code>.gitignore</code> file itself is normally in your repository.</p>
+        </details>
+        <details>
+          <summary>Can I open the backups without the app?</summary>
+          <p>Yes. Backed-up files are ordinary files in the same folder structure as the source. Encrypted files end in <code>.age</code> and can be decrypted with the standard <code>age</code> CLI and the backup's <code>identity.age</code>.</p>
+        </details>
+        <details>
+          <summary>What if I lose the encryption passphrase?</summary>
+          <p>If you lose the passphrase, or lose <code>identity.age</code>, <code>identity.age.bak</code> and every exported copy of the key, the encrypted files cannot be recovered by anyone, including us. Write the passphrase down, and use "Export the key" to keep a copy somewhere else.</p>
+        </details>
+        <details>
+          <summary>How is it different from <code>backup-gitignored</code>?</summary>
+          <p><code>backup-gitignored</code> is a small one-shot command-line tool that zips your ignored files. gitignored-backup is a resident GUI app with schedules, file watching, a Sync mode with safe deletion, versions, optional encryption, restore and a dashboard. If a one-off zip is all you need, a one-shot CLI is simpler.</p>
+        </details>
+        <details>
+          <summary>How do I update?</summary>
+          <p>Download the new version from <a href="https://github.com/elephancube/gitignored-backup/releases/latest">GitHub Releases</a>. The app never checks for updates.</p>
+        </details>
+        <details>
+          <summary>Does it run on Windows 10?</summary>
+          <p>No. Only OS versions that still receive security updates from their vendor are supported: Windows 11 and current macOS versions.</p>
+        </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <ul>
+        <li><a href="https://github.com/elephancube/gitignored-backup">GitHub</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/releases/latest">Releases</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/CHANGELOG.md">Changelog</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/docs/spec.md">Specification</a></li>
+        <li><a href="ja/" hreflang="ja" lang="ja">日本語</a></li>
+      </ul>
+      <p>gitignored-backup is released under the <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT License</a>.</p>
+      <p>© 2026 elephancube</p>
+    </div>
+  </footer>
+</body>
+</html>
