@@ -701,6 +701,15 @@ export const ja: Record<keyof typeof en, string> = {
   "history.warning": "警告",
   "history.start": "開始",
   "history.end": "終了",
+  "history.secrets": "秘密情報",
+  "history.secretsTitle": "実行に含まれる秘密情報らしいファイル",
+  "history.secretsUnknown": "このログには記録がありません（古いバージョン）",
+  "history.secretsCount_one": "秘密情報らしいファイル {n} 件",
+  "history.secretsCount_other": "秘密情報らしいファイル {n} 件",
+  "history.onlySecretRuns": "秘密情報らしいファイルを含む実行だけ",
+  "history.onlySecretFiles": "秘密情報らしいファイルだけ表示",
+  "history.noSecretFiles": "この実行に秘密情報らしいファイルはありません。",
+  "history.secretFile": "秘密情報らしいファイル",
 
   // ---------------------------------------------------------- app settings
   "app.title": "アプリ設定",

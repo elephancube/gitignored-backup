@@ -453,9 +453,16 @@ pub async fn history(b: B<'_>, setting_id: Option<Uuid>, limit: usize) -> ApiRes
 
 /// A page of one local log (only this app's own log files).
 #[tauri::command(rename_all = "snake_case")]
-pub async fn read_log(b: B<'_>, log: LogRef, offset: usize, limit: usize) -> ApiResult<LogPage> {
+pub async fn read_log(
+    b: B<'_>,
+    log: LogRef,
+    offset: usize,
+    limit: usize,
+    secrets_only: Option<bool>,
+) -> ApiResult<LogPage> {
     let b = Arc::clone(&b);
-    blocking(move || b.read_log(&log.setting_id, &log.file_name, offset, limit)).await
+    let secrets_only = secrets_only.unwrap_or(false);
+    blocking(move || b.read_log(&log.setting_id, &log.file_name, offset, limit, secrets_only)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

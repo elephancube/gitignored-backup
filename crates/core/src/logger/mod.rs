@@ -28,6 +28,7 @@ mod text;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -326,6 +327,10 @@ pub struct FileLine {
     pub level: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub encrypted: bool,
+    /// The file looks like a secret (11.16; scanned files only). Only the
+    /// path is logged, never the content.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_secret: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<ActionNote>,
 }
@@ -366,6 +371,11 @@ pub struct RunEnd {
     pub refused: Option<ErrorInfo>,
     #[serde(with = "time::serde::rfc3339")]
     pub ended_at: OffsetDateTime,
+    /// Number of distinct paths of the `file` lines with `is_secret` (filled
+    /// in by [`RunLogger::close`]). `None`: a log written before this field
+    /// existed (unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_files: Option<u64>,
 }
 
 impl RunStart {
@@ -400,6 +410,7 @@ impl RunEnd {
             fatal: report.fatal.as_ref().map(fatal_info),
             refused: report.refused.as_ref().map(refusal_info),
             ended_at: report.finished_at,
+            secret_files: None,
         }
     }
 
@@ -422,6 +433,7 @@ impl RunEnd {
             fatal: None,
             refused: None,
             ended_at,
+            secret_files: None,
         }
     }
 }
@@ -525,6 +537,7 @@ pub fn file_line_from_item(item: &PlanItem) -> FileLine {
         intended: None,
         level: Some(level.to_string()),
         encrypted: false,
+        is_secret: item.is_secret,
         notes: Vec::new(),
     }
 }
@@ -533,8 +546,8 @@ pub fn file_line_from_item(item: &PlanItem) -> FileLine {
 /// attempted (`NotRun`): they are only counted in `run_end`.
 pub fn file_line_from_action(plan: Option<&Plan>, a: &ActionReport) -> Option<FileLine> {
     let op: FileOp = a.op.into();
-    let plan_reason = plan
-        .and_then(|p| p.actions.get(a.index))
+    let planned = plan.and_then(|p| p.actions.get(a.index));
+    let plan_reason = planned
         .and_then(|act| serde_json::to_value(act.reason).ok())
         .map(|v| compact(&v));
     let mut line = FileLine {
@@ -548,6 +561,7 @@ pub fn file_line_from_action(plan: Option<&Plan>, a: &ActionReport) -> Option<Fi
         intended: None,
         level: None,
         encrypted: a.encrypted,
+        is_secret: planned.is_some_and(|act| act.is_secret),
         notes: a.notes.clone(),
     };
     match &a.outcome {
@@ -720,6 +734,9 @@ pub struct RunLogger {
     local_error: Option<String>,
     pending_warning: bool,
     since_flush: u32,
+    /// Paths of the secret-looking `file` lines written so far (few: only
+    /// those are kept), counted into `run_end.secret_files`.
+    secret_paths: HashSet<String>,
 }
 
 impl RunLogger {
@@ -781,6 +798,7 @@ impl RunLogger {
             local_error: None,
             pending_warning: false,
             since_flush: 0,
+            secret_paths: HashSet::new(),
         };
         logger.emit(LogBody::RunStart(RunStart::from_meta(meta)));
         if let Some(e) = dest_error {
@@ -833,8 +851,10 @@ impl RunLogger {
         self.close(RunEnd::from_report(report))
     }
 
-    /// Close the log with an arbitrary `run_end` line.
-    pub fn close(mut self, end: RunEnd) -> LogOutcome {
+    /// Close the log with an arbitrary `run_end` line. Its `secret_files`
+    /// is set to the number of secret-looking files logged.
+    pub fn close(mut self, mut end: RunEnd) -> LogOutcome {
+        end.secret_files = Some(self.secret_paths.len() as u64);
         let body = LogBody::RunEnd(end);
         let json = to_json(&body);
         let text = text::render(&body, self.lang);
@@ -865,6 +885,12 @@ impl RunLogger {
     }
 
     fn emit(&mut self, body: LogBody) {
+        if let LogBody::File(f) = &body
+            && f.is_secret
+            && !self.secret_paths.contains(&f.path)
+        {
+            self.secret_paths.insert(f.path.clone());
+        }
         let json = to_json(&body);
         let text = text::render(&body, self.lang);
         self.write_local(&json, &text);

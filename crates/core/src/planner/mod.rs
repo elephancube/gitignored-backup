@@ -381,6 +381,10 @@ pub struct PlanItem {
     pub path: String,
     pub level: ItemLevel,
     pub issue: Issue,
+    /// The path is a scanned file that looks like a secret (11.16). Files
+    /// the scanner skipped are not matched and stay `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_secret: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1007,6 +1011,7 @@ fn item(items: &mut Vec<PlanItem>, path: &str, level: ItemLevel, issue: Issue) {
         path: path.to_string(),
         level,
         issue,
+        is_secret: false,
     });
 }
 
@@ -1993,6 +1998,19 @@ pub fn plan(
     actions.extend(deletions);
     let mut items = p.items;
     items.sort_by(|a, b| a.path.cmp(&b.path));
+    // Items of scanned files that look like secrets carry the flag too, so
+    // that the log can show every secret-looking file of the run (11.12).
+    let secret_paths: HashSet<&str> = a
+        .targets
+        .iter()
+        .filter(|t| !t.is_dir && t.entry.is_secret)
+        .flat_map(|t| [t.path.as_str(), t.entry.path.as_str()])
+        .collect();
+    if !secret_paths.is_empty() {
+        for i in &mut items {
+            i.is_secret = secret_paths.contains(i.path.as_str());
+        }
+    }
 
     let mut counts = PlanCounts {
         unchanged: p.unchanged,

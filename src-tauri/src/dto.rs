@@ -330,6 +330,9 @@ pub struct RunEntry {
     pub status: Option<LogStatus>,
     pub reason: Option<String>,
     pub counts: RunCounts,
+    /// Secret-looking files in the run; `None` when unknown (older log or
+    /// no end line).
+    pub secret_files: Option<u64>,
     pub log: Option<LogRef>,
 }
 
@@ -346,6 +349,7 @@ impl RunEntry {
             status: r.status,
             reason: r.reason,
             counts: r.counts,
+            secret_files: r.secret_files,
             log,
         }
     }

@@ -699,6 +699,15 @@ export const en = {
   "history.warning": "Warning",
   "history.start": "Start",
   "history.end": "End",
+  "history.secrets": "Secrets",
+  "history.secretsTitle": "Secret-looking files in the run",
+  "history.secretsUnknown": "Not recorded in this log (older version)",
+  "history.secretsCount_one": "1 secret-looking file",
+  "history.secretsCount_other": "{n} secret-looking files",
+  "history.onlySecretRuns": "Only runs with secret-looking files",
+  "history.onlySecretFiles": "Show only secret-looking files",
+  "history.noSecretFiles": "No secret-looking files in this run.",
+  "history.secretFile": "Looks like a secret",
 
   // ---------------------------------------------------------- app settings
   "app.title": "App settings",

@@ -122,13 +122,19 @@ function handler(cmd: string, args: unknown): unknown {
         settings: [{ setting_id: ID, name: "myapp", enabled: true, last_result: { status: "success", reason: null, at: now }, next_run: now, total_files: 1284, files_delta: 12 }],
       };
     case "history":
-      return [{ setting_id: ID, setting_name: "myapp", started_at: now, status: "partial_failure", reason: null, counts, log: { setting_id: ID, file_name: "a.jsonl" } }];
+      return [
+        { setting_id: ID, setting_name: "myapp", started_at: now, status: "partial_failure", reason: null, counts, secret_files: 1, log: { setting_id: ID, file_name: "a.jsonl" } },
+        { setting_id: ID, setting_name: "myapp", started_at: "2026-11-01T08:00:00Z", status: "success", reason: null, counts, secret_files: null, log: { setting_id: ID, file_name: "b.jsonl" } },
+      ];
     case "read_log":
+      if ((args as { secrets_only?: boolean }).secrets_only) {
+        return { offset: 0, total: 1, skipped_lines: 0, lines: [{ type: "file", op: "add", path: ".env", size: 1200, is_secret: true }] };
+      }
       return {
         offset: 0, total: 4, skipped_lines: 0,
         lines: [
           { type: "run_start", run_id: "r", setting_id: ID, setting_name: "myapp", mode: "overwrite", trigger: "manual", host: "MYPC", target_folder: "C:/src/myapp", destination: "D:/backup/myapp", started_at: now, app_version: "0.0.1" },
-          { type: "file", op: "add", path: ".env", size: 1200 },
+          { type: "file", op: "add", path: ".env", size: 1200, is_secret: true },
           { type: "file", op: "error", path: "data/big.db", error: "access denied" },
           { type: "run_end", status: "partial_failure", counts, bytes_written: 4700, duration_ms: 12000, cancelled: false, ended_at: now },
         ],
@@ -336,6 +342,22 @@ describe("UI smoke test", () => {
     const text = target.textContent ?? "";
     expect(text).toContain("Run log");
     expect(text).toContain("access denied");
+    // Secret-looking files: a count column ("—" for an old log), a marker
+    // on the row, and filters for runs and for log lines.
+    expect(target.querySelector('th[title="Secret-looking files in the run"]')).toBeTruthy();
+    expect(target.querySelector('[title="1 secret-looking file"]')).toBeTruthy();
+    expect(target.querySelector('[title="Not recorded in this log (older version)"]')).toBeTruthy();
+    expect(target.querySelector('.secret-mark[title="Looks like a secret"]')).toBeTruthy();
+    expect(target.querySelectorAll("table.list tbody tr").length).toBe(2);
+    (byText("label", "Only runs with secret-looking files").querySelector("input") as HTMLInputElement).click();
+    await settle();
+    expect(target.querySelectorAll("table.list tbody tr").length).toBe(1);
+    (byText("label", "Show only secret-looking files").querySelector("input") as HTMLInputElement).click();
+    await settle();
+    const last = calls.filter((c) => c.cmd === "read_log").pop();
+    expect(last?.args).toMatchObject({ offset: 0, limit: 200, secrets_only: true });
+    expect(target.textContent).not.toContain("access denied");
+    expect(target.textContent).toContain(".env");
   });
 
   it("opens a review prompt as a dialog and needs an explicit acknowledgement", async () => {

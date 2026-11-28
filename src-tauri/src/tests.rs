@@ -243,7 +243,9 @@ fn manual_first_run_confirms_and_the_run_patch_is_saved() {
     assert_eq!(dash.summary.total_files, 2);
     assert_eq!(dash.recent.len(), 1);
     let log = dash.recent[0].log.clone().unwrap();
-    let page = b.read_log(&log.setting_id, &log.file_name, 0, 100).unwrap();
+    let page = b
+        .read_log(&log.setting_id, &log.file_name, 0, 100, false)
+        .unwrap();
     assert!(page.total >= 2);
     stop(&b);
 }

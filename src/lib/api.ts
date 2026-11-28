@@ -228,6 +228,8 @@ export interface PlanItem {
   path: string;
   level: "skip" | "warn" | "error";
   issue: { kind: string; [k: string]: unknown };
+  /** A scanned file that looks like a secret (absent when false). */
+  is_secret?: boolean;
 }
 
 /** A page of a list; `rows` depends on `list`. */
@@ -553,6 +555,9 @@ export interface RunEntry {
   status: LogStatus | null;
   reason: string | null;
   counts: RunCounts;
+  /** Secret-looking files in the run; `null` when unknown (a log written
+   *  before the count was recorded, or a run without an end line). */
+  secret_files: number | null;
   log: LogRef | null;
 }
 
@@ -846,8 +851,10 @@ export const cleanUpOrphans = (id: Uuid) => call<RunOutcome>("clean_up_orphans",
 export const history = (setting_id: Uuid | null, limit: number) =>
   call<RunEntry[]>("history", { setting_id, limit });
 /** A page of one local log. */
-export const readLog = (log: LogRef, offset: number, limit: number) =>
-  call<LogPage>("read_log", { log, offset, limit });
+/** `secretsOnly`: only the `file` lines of secret-looking files (`offset`
+ *  and `total` then count those lines). */
+export const readLog = (log: LogRef, offset: number, limit: number, secretsOnly = false) =>
+  call<LogPage>("read_log", { log, offset, limit, secrets_only: secretsOnly });
 /** Dashboard (overall when `setting_id` is null); days: 7, 30 or 90. */
 export const dashboard = (setting_id: Uuid | null, days: 7 | 30 | 90) =>
   call<Dashboard>("dashboard", { setting_id, days });

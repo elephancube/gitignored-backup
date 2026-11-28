@@ -1,5 +1,6 @@
-<!-- History (spec ch.8): runs with filters by setting and result; the log of
-     one run (read_log), line by line. -->
+<!-- History (spec ch.8): runs with filters by setting, result and
+     secret-looking files; the log of one run (read_log), line by line, with
+     an option to list only the secret-looking files (paths only). -->
 <script lang="ts">
   import * as api from "../lib/api";
   import { app } from "../lib/stores/app.svelte";
@@ -9,17 +10,21 @@
   import PagedList from "../components/PagedList.svelte";
   import Notice from "../components/Notice.svelte";
   import Icon from "../components/Icon.svelte";
+  import { filterRuns, secretCount, type StatusFilter } from "../lib/history";
 
   let { settingId = null, log: openLog }: { settingId?: string | null; log?: api.LogRef } = $props();
 
   let filterSetting = $state<string>("");
-  let filterStatus = $state<string>("");
+  let filterStatus = $state<StatusFilter>("");
+  let filterSecrets = $state(false);
   let runs = $state<api.RunEntry[]>([]);
   let loading = $state(true);
   let error = $state("");
   let selected = $state<api.LogRef | null>(null);
   let logFirst = $state<api.LogPage | null>(null);
   let logError = $state("");
+  let secretsOnly = $state(false);
+  let secretFirst = $state<api.LogPage | null>(null);
 
   $effect.pre(() => {
     filterSetting = settingId ?? "";
@@ -40,9 +45,7 @@
       .finally(() => (loading = false));
   });
 
-  let shown = $derived(
-    runs.filter((r) => !filterStatus || (filterStatus === "running" ? r.status === null : r.status === filterStatus)),
-  );
+  let shown = $derived(filterRuns(runs, filterStatus, filterSecrets));
 
   $effect(() => {
     const ref = selected;
@@ -54,6 +57,22 @@
       .then((p) => (logFirst = p))
       .catch((e) => (logError = describeError(e)));
   });
+
+  // The filtered list is read separately (the backend filters, so a long log
+  // is still paged); the unfiltered first page keeps the run's header.
+  $effect(() => {
+    const ref = selected;
+    const only = secretsOnly;
+    secretFirst = null;
+    if (!ref || !only) return;
+    api
+      .readLog(ref, 0, 200, true)
+      .then((p) => {
+        if (selected === ref && secretsOnly) secretFirst = p;
+      })
+      .catch((e) => (logError = describeError(e)));
+  });
+  let listPage = $derived(secretsOnly ? secretFirst : logFirst);
 
   type Line = { type: string } & Record<string, unknown>;
   const s = (v: unknown) => (v === undefined || v === null ? "" : String(v));
@@ -81,6 +100,10 @@
         {/each}
         <option value="running">{t("status.unknown")}</option>
       </select>
+      <label class="check secrets-filter">
+        <input type="checkbox" bind:checked={filterSecrets} />
+        <span>{t("history.onlySecretRuns")}</span>
+      </label>
     </div>
   </div>
 
@@ -100,11 +123,13 @@
               <th>{t("settings.name")}</th>
               <th>{t("history.result")}</th>
               <th>{t("history.changes")}</th>
+              <th class="num" title={t("history.secretsTitle")}>{t("history.secrets")}</th>
             </tr>
           </thead>
           <tbody>
             {#each shown as r, i (i)}
               {@const isSel = !!r.log && !!selected && r.log.file_name === selected.file_name && r.log.setting_id === selected.setting_id}
+              {@const sc = secretCount(r)}
               <tr class:sel={isSel}>
                 <td class="nowrap">
                   {#if r.log}
@@ -114,6 +139,15 @@
                 <td class="ellipsis">{r.setting_name}</td>
                 <td><StatusBadge status={r.status} reason={r.reason} compact /></td>
                 <td class="small-text">{r.status === "skipped" ? reasonLabel(r.reason) : countsSummary(r.counts)}</td>
+                <td class="num nowrap">
+                  {#if sc.kind === "unknown"}
+                    <span class="muted" title={t("history.secretsUnknown")}>—</span>
+                  {:else if sc.kind === "none"}
+                    <span class="muted">0</span>
+                  {:else}
+                    <span class="secret-count" title={tn("history.secretsCount", sc.n)}><Icon name="secret" size={12} />{num(sc.n)}</span>
+                  {/if}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -155,11 +189,19 @@
             {#if end.detail}<p class="mono small-text">{s(end.detail)}</p>{/if}
           {/if}
           {#if logFirst.skipped_lines}<p class="muted small-text">{t("history.skippedLines", { n: num(logFirst.skipped_lines) })}</p>{/if}
-          {#key selected}
+          <label class="check log-filter">
+            <input type="checkbox" bind:checked={secretsOnly} />
+            <span>{t("history.onlySecretFiles")}</span>
+          </label>
+          {#if !listPage}
+            <p class="muted">{t("common.loading")}</p>
+          {:else}
+          {#key `${selected.setting_id}/${selected.file_name}/${secretsOnly}`}
+            {@const only = secretsOnly}
             <PagedList
-              total={logFirst.total}
-              first={logFirst.lines as Line[]}
-              fetch={async (o, l) => (await api.readLog(selected!, o, l)).lines as Line[]}
+              total={listPage.total}
+              first={listPage.lines as Line[]}
+              fetch={async (o, l) => (await api.readLog(selected!, o, l, only)).lines as Line[]}
               label={t("history.lines")}
               height={420}
               rowHeight={28}
@@ -167,6 +209,7 @@
               {#snippet row(l: Line)}
                 {#if l.type === "file"}
                   <span class="op {opTone(s(l.op))}">{fileOpLabel(s(l.op))}</span>
+                  {#if l.is_secret}<span class="secret-mark" title={t("history.secretFile")} aria-label={t("history.secretFile")}><Icon name="secret" size={12} /></span>{/if}
                   <span class="path ellipsis" title={s(l.path)}>{s(l.path)}</span>
                   {#if l.encrypted}<Icon name="lock" size={12} />{/if}
                   <span class="spacer"></span>
@@ -186,8 +229,10 @@
                   <span class="muted">{l.type}</span>
                 {/if}
               {/snippet}
+              {#snippet empty()}<p class="muted">{t("history.noSecretFiles")}</p>{/snippet}
             </PagedList>
           {/key}
+          {/if}
         {/if}
       </section>
     {/if}
@@ -252,5 +297,22 @@
   }
   .err {
     font-size: 0.9em;
+  }
+  .secrets-filter {
+    align-items: center;
+    white-space: nowrap;
+  }
+  .log-filter {
+    margin: 4px 0 8px;
+  }
+  .secret-count,
+  .secret-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--warn);
+  }
+  .secret-mark {
+    flex: none;
   }
 </style>

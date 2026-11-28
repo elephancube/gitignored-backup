@@ -641,6 +641,10 @@ fn recent_runs_newest_first_limited_and_tolerant() {
     assert_eq!(runs[2].status, Some(LogStatus::PartialFailure));
     assert_eq!(runs[2].counts.added, 1);
     assert_eq!(runs[2].setting_name, "app two");
+    // secret-looking file counts: known for new logs, unknown without an end
+    assert_eq!(runs[0].secret_files, Some(0));
+    assert_eq!(runs[1].secret_files, None);
+    assert_eq!(runs[2].secret_files, Some(0));
     // per-setting view
     let one = recent_runs(cfg, &[id("s1")], 3);
     assert_eq!(one.len(), 3);

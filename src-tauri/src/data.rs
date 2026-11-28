@@ -226,16 +226,22 @@ impl Backend {
     }
 
     /// A page of one local log (JSON Lines, read with `logger::read_lines`).
+    /// `secrets_only`: only the `file` lines of secret-looking files; `offset`
+    /// and `total` then count those lines.
     pub fn read_log(
         &self,
         setting_id: &str,
         file_name: &str,
         offset: usize,
         limit: usize,
+        secrets_only: bool,
     ) -> ApiResult<LogPage> {
         let limit = check_limit(limit)?;
         let path = resolve_log_path(&self.config_dir, setting_id, file_name)?;
-        let log = logger::read_lines(&path).map_err(ApiError::io)?;
+        let mut log = logger::read_lines(&path).map_err(ApiError::io)?;
+        if secrets_only {
+            log.lines.retain(is_secret_line);
+        }
         let total = log.lines.len();
         let start = offset.min(total);
         let lines = log.lines[start..(start + limit).min(total)]
@@ -249,6 +255,11 @@ impl Backend {
             skipped_lines: log.skipped_lines,
         })
     }
+}
+
+/// A `file` line of a secret-looking file.
+fn is_secret_line(l: &logger::LogBody) -> bool {
+    matches!(l, logger::LogBody::File(f) if f.is_secret)
 }
 
 #[cfg(test)]
@@ -316,10 +327,48 @@ mod tests {
             tmp.path().to_path_buf(),
             ui,
         ));
-        let page = b.read_log(&id.to_string(), &name, 1, 5).unwrap();
+        let page = b.read_log(&id.to_string(), &name, 1, 5, false).unwrap();
         assert_eq!(page.total, 3);
         assert_eq!(page.lines.len(), 2);
         assert_eq!(page.skipped_lines, 1);
-        assert!(b.read_log(&id.to_string(), &name, 0, 0).is_err());
+        assert!(b.read_log(&id.to_string(), &name, 0, 0, false).is_err());
+    }
+
+    #[test]
+    fn read_log_can_keep_only_secret_files() {
+        let (tmp, id, name) = setup();
+        let dir = logger::local_log_dir(tmp.path(), &id.to_string());
+        let warn = r#"{"v":1,"type":"warning","code":"x"}"#;
+        let plain = r#"{"v":1,"type":"file","op":"add","path":"a.txt","size":1}"#;
+        let secret = |p: &str| {
+            format!(r#"{{"v":1,"type":"file","op":"add","path":"{p}","size":1,"is_secret":true}}"#)
+        };
+        let body = format!(
+            "{warn}
+{plain}
+{}
+{plain}
+{}
+{}
+",
+            secret(".env"),
+            secret("key.pem"),
+            secret("z/.env")
+        );
+        fs::write(dir.join(&name), body).unwrap();
+        let ui = std::sync::Arc::new(crate::ui::TestUi::default());
+        let b = Backend::new(crate::backend::BackendOptions::new(
+            tmp.path().to_path_buf(),
+            tmp.path().to_path_buf(),
+            ui,
+        ));
+        let all = b.read_log(&id.to_string(), &name, 0, 100, false).unwrap();
+        assert_eq!(all.total, 6);
+        let page = b.read_log(&id.to_string(), &name, 1, 1, true).unwrap();
+        assert_eq!(page.total, 3);
+        assert_eq!(page.offset, 1);
+        assert_eq!(page.lines.len(), 1);
+        assert_eq!(page.lines[0]["path"], "key.pem");
+        assert_eq!(page.lines[0]["is_secret"], true);
     }
 }

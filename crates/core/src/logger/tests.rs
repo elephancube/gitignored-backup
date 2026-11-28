@@ -87,6 +87,7 @@ fn plan() -> Plan {
                     },
                     is_dir: true,
                 },
+                is_secret: false,
             },
             PlanItem {
                 path: "bad\nname".into(),
@@ -94,6 +95,7 @@ fn plan() -> Plan {
                 issue: Issue::InvalidPath {
                     message: "escapes the folder".into(),
                 },
+                is_secret: false,
             },
         ],
         counts: PlanCounts::default(),
@@ -347,6 +349,7 @@ fn add_line(i: usize) -> FileLine {
         intended: None,
         level: None,
         encrypted: false,
+        is_secret: false,
         notes: vec![],
     }
 }
@@ -638,4 +641,61 @@ fn control_characters_cannot_forge_text_lines() {
     let txt = fs::read_to_string(&out.local.text).unwrap();
     assert!(txt.contains("a\\n2026-01-01 00:00:00  Fake"));
     assert!(txt.lines().all(|l| !l.starts_with("2026-01-01")));
+}
+
+#[test]
+fn secret_looking_files_are_flagged_and_counted() {
+    let d = dirs();
+    let mut p = plan();
+    // `.env` (added) and `data/big.db` (failed) look like secrets; a plan
+    // item of `.env` (the same path) is counted once.
+    p.actions[0].is_secret = true;
+    p.actions[2].is_secret = true;
+    p.items.push(PlanItem {
+        path: ".env".into(),
+        level: ItemLevel::Warn,
+        issue: Issue::WindowsInvalidName {
+            segment: ".env".into(),
+            problem: crate::planner::WindowsNameProblem::TrailingDotOrSpace,
+        },
+        is_secret: true,
+    });
+    let out = write_run(&meta(Language::En), &targets(&d), &p, &report()).unwrap();
+    let lines = json_lines(&out.local.jsonl);
+    let secret: Vec<&str> = lines
+        .iter()
+        .filter(|l| l["type"] == "file" && l["is_secret"] == true)
+        .map(|l| l["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(secret, [".env", ".env", "data/big.db"]);
+    // Other lines leave the field out.
+    let plain = lines
+        .iter()
+        .find(|l| l["path"] == "config/local.json")
+        .unwrap();
+    assert!(plain.get("is_secret").is_none());
+    let end = lines.last().unwrap();
+    assert_eq!(end["secret_files"], 2);
+    let s = read_summary(&out.local.jsonl).unwrap().unwrap();
+    assert_eq!(s.end.unwrap().secret_files, Some(2));
+
+    // A run without secrets records a known zero.
+    let d = dirs();
+    let out = write_run(&meta(Language::En), &targets(&d), &plan(), &report()).unwrap();
+    let s = read_summary(&out.local.jsonl).unwrap().unwrap();
+    assert_eq!(s.end.unwrap().secret_files, Some(0));
+}
+
+#[test]
+fn old_logs_without_secret_count_read_as_unknown() {
+    let t = tempdir().unwrap();
+    let p = t.path().join("x.jsonl");
+    let start = r#"{"v":1,"type":"run_start","run_id":"r","setting_id":"s","setting_name":"n","mode":"sync","trigger":"manual","host":"h","target_folder":"a","destination":"b","started_at":"2026-11-26T08:30:00+09:00","app_version":"0.1.0"}"#;
+    let file = r#"{"v":1,"type":"file","op":"add","path":".env","size":3}"#;
+    let end = r#"{"v":1,"type":"run_end","status":"success","bytes_written":3,"duration_ms":1,"ended_at":"2026-11-26T08:30:01+09:00"}"#;
+    fs::write(&p, format!("{start}\n{file}\n{end}\n")).unwrap();
+    let s = read_summary(&p).unwrap().unwrap();
+    assert_eq!(s.end.unwrap().secret_files, None);
+    let r = read_lines(&p).unwrap();
+    assert!(matches!(&r.lines[1], LogBody::File(f) if !f.is_secret));
 }

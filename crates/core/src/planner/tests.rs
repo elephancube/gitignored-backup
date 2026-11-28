@@ -2558,3 +2558,21 @@ fn forgetting_a_vanished_repository_releases_its_records() {
     assert_eq!(deleted_paths(&p), ["a/e00.env", "a/e01.env", "a/e02.env"]);
     assert_eq!(p.repos, ["b"]);
 }
+
+#[test]
+fn items_of_secret_looking_files_are_flagged() {
+    let fx = Fx::new();
+    fx.dest_file(".env", "HELLO!", T0 + 100 * SEC);
+    fx.dest_file("a", "HELLO!", T0 + 100 * SEC);
+    let o = PlanOptions {
+        dest_newer: DestNewerPolicy::WarnSkip,
+        ..sync()
+    };
+    let mut env = fx.fake(".env", 5, T0 + 5 * SEC);
+    env.is_secret = true;
+    let scan = fx.scan(vec![env, fx.fake("a", 5, T0 + 5 * SEC)]);
+    let m = manifest(vec![rec(".env", 5, T0), rec("a", 5, T0)]);
+    let p = fx.plan(&scan, Some(&m), &o);
+    assert!(item(&p, ".env").unwrap().is_secret);
+    assert!(!item(&p, "a").unwrap().is_secret);
+}

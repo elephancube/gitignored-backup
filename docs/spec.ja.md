@@ -266,7 +266,7 @@ OSベンダーがセキュリティ更新を提供しているバージョンだ
 | 設定の編集 | 対象フォルダ（1つ以上の Git リポジトリを含むフォルダ。まだリポジトリが見つからない場合は警告だけ）、保存先、モード、スケジュール、除外設定 |
 | スキャン結果・プレビュー | 対象フォルダで見つかったリポジトリ（パス、無視ファイルの件数、サイズ、警告）。対象になるファイルをツリー表示。サイズ、件数、秘密情報の警告、追加・更新・削除の件数、削除を保留したリポジトリ（11.6）と、見つからないリポジトリの「このリポジトリを忘れる」。対象フォルダがリポジトリの中にあるときの警告（11.2） |
 | 実行中 | 進捗バー、処理中のファイル、中止ボタン |
-| 履歴 | 実行ごとの結果一覧とログの詳細。設定・結果で絞り込み |
+| 履歴 | 実行ごとの結果一覧とログの詳細。設定・結果、秘密情報らしいファイルを含む実行で絞り込み。実行ごとの秘密情報らしいファイルの数を列に表示（数を記録する前のログは「—」）。ログの詳細は秘密情報らしいファイルだけに絞り込めて、絞り込まないときもその行に印を付ける（パスだけ。中身は表示しない） |
 | アプリ設定 | 自動起動、通知、ログ保持期間、表示言語 |
 
 - 常駐中はタスクトレイ／メニューバーのアイコンから「今すぐ実行」「一時停止」「開く」を選べる
@@ -580,9 +580,9 @@ OSベンダーがセキュリティ更新を提供しているバージョンだ
 - ログのファイル名：ローカルは `YYYY-MM-DD_HHMMSS.{jsonl,log}`、保存先は `YYYY-MM-DD_HHMMSS_<PC名>.{jsonl,log}`。時刻は開始時刻（ローカル時刻）です。PC名はファイル名に使える形にします（文字・数字・`-`・`.` はそのまま、`_` を含むそれ以外は `_` に置き換え、最大64文字、空なら `pc`）。ファイル名は実行の開始時に確定し、同じ名前がすでにあるときは次の秒にします。ローカルのフォルダ名にする設定IDも同じ方法で安全な形にします
 - JSON Lines：各行に `"v":1` と `"type"` を付けます。読み取れない行（クラッシュで途切れた最終行、未知の種類、新しい `v`）は読み飛ばします。`run_end` がないログは、終わっていない実行として扱います
   - `run_start`（1行目）：`run_id`、`setting_id`、`setting_name`、`mode`（`sync`/`overwrite`）、`trigger`（`manual`/`schedule`/`startup`/`watch`）、`host`、`target_folder`、`destination`、`started_at`（ローカルのUTCオフセット付きRFC 3339）、`app_version`
-  - `file`：`op` は `add`、`update`、`refresh`、`create_dir`、`retire`（フォルダの邪魔になったため `versions/` へ移した。削除ではない）、`move_deleted`、`forget`、`skip`、`error` のいずれか。ほかに `path`、`stored_name`、`size`、あるときは `reason`（`new`、`changed`、`custom_pattern`、`too_large`、`write`、`source_locked` などの短いコード）、`detail`（除外パターンなど）、`error`（`op=error` のメッセージ）、`intended`（計画した処理の `skip`/`error` で、行われなかった処理）、`level`（計画の項目だけ：`skip`/`warn`/`error`）、`encrypted`、`notes`。失敗した処理と、エラー扱いのスキップ（ロック中・読めないコピー元）は `op=error`。実行しなかった処理（`NotRun`）の行は書かず、`run_end` の件数にだけ数えます
+  - `file`：`op` は `add`、`update`、`refresh`、`create_dir`、`retire`（フォルダの邪魔になったため `versions/` へ移した。削除ではない）、`move_deleted`、`forget`、`skip`、`error` のいずれか。ほかに `path`、`stored_name`、`size`、あるときは `reason`（`new`、`changed`、`custom_pattern`、`too_large`、`write`、`source_locked` などの短いコード）、`detail`（除外パターンなど）、`error`（`op=error` のメッセージ）、`intended`（計画した処理の `skip`/`error` で、行われなかった処理）、`level`（計画の項目だけ：`skip`/`warn`/`error`）、`encrypted`、`is_secret`（スキャンしたファイルが秘密情報らしいとき `true`。処理の種類は問わない。false のときは省く。スキャナーがとばしたファイルと、もうスキャンされない記録は判定しない）、`notes`。失敗した処理と、エラー扱いのスキップ（ロック中・読めないコピー元）は `op=error`。実行しなかった処理（`NotRun`）の行は書かず、`run_end` の件数にだけ数えます
   - `warning`：`code`、`detail`。実行を止めなかった問題。ログの保存先コピーを書けなかったときは、ローカルのログに `dest_log_not_written` を書きます
-  - `run_end`（最終行）：`status`（`success`/`partial_failure`/`failed`/`cancelled`/`skipped`）、`counts`（`added`、`updated`、`refreshed`、`dirs_created`、`moved_to_versions`、`moved_to_deleted`、`forgotten`、`skipped`、`failed`、`not_run`、`plan_errors`、`errors`）、`bytes_written`、`duration_ms`、`cancelled`、`ended_at`、あるときは `reason`/`detail`（スキップ）、`fatal`・`refused`（`{kind,message}`）
+  - `run_end`（最終行）：`status`（`success`/`partial_failure`/`failed`/`cancelled`/`skipped`）、`counts`（`added`、`updated`、`refreshed`、`dirs_created`、`moved_to_versions`、`moved_to_deleted`、`forgotten`、`skipped`、`failed`、`not_run`、`plan_errors`、`errors`）、`bytes_written`、`duration_ms`、`cancelled`、`ended_at`、`secret_files`（`is_secret` の `file` 行のパスの数（重複を除く）。ログを書きながら数えるので、履歴の一覧はログ全体を読まずに `run_end` から読める。古いログにはなく、履歴では不明として扱う）、あるときは `reason`/`detail`（スキップ）、`fatal`・`refused`（`{kind,message}`）
   - 実行に至らなかった実行は、`run_start` と、`status:"skipped"` と `reason`（`destination_unreachable`、`lock_busy`、`disabled`、`paused`、`previous_run_active`）を持つ `run_end` だけを書きます。ローカルにだけ書き、保存先には書きません
 - ローカルのログを先に書き、50行ごとに書き出します。保存先のコピーは `.gitignored-backup/logs/` の中の一時ファイルに書き、実行の終了時にリネームします（作るのは `logs` フォルダだけで、管理用フォルダはすでにあることが前提）。途中で失敗したらコピーを捨て、ローカルのログに `warning` の行を書きます
 - 保持：`retention_days = 0` は何も削除しません。ローカルは、保持期間を過ぎたログを名前の形式で見分けて削除します。保存先では、各PCは、日時のあとが「自分のPC名（変換後）」と完全に一致する `_<PC名>` のファイルだけを削除します（保存先は共有で、保持期間はPCごとの設定であり、ファイルは「どのPCがいつ保存したか」の記録でもあるため）。その名前の一時ファイルの残りも削除します

@@ -469,6 +469,7 @@ impl<'r, 'e> Run<'r, 'e> {
             fatal,
             refused: None,
             ended_at,
+            secret_files: None,
         }
     }
 

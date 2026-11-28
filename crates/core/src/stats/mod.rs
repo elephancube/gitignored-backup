@@ -533,6 +533,9 @@ pub struct RecentRun {
     pub status: Option<LogStatus>,
     pub reason: Option<String>,
     pub counts: RunCounts,
+    /// `run_end.secret_files`: secret-looking files in the run. `None`: no
+    /// end line, or a log written before the count was recorded (unknown).
+    pub secret_files: Option<u64>,
     pub jsonl: PathBuf,
 }
 
@@ -572,6 +575,7 @@ pub fn recent_runs(app_config_dir: &Path, ids: &[String], limit: usize) -> Vec<R
                 status: s.end.as_ref().map(|e| e.status),
                 reason: s.end.as_ref().and_then(|e| e.reason.clone()),
                 counts: s.end.as_ref().map(|e| e.counts).unwrap_or_default(),
+                secret_files: s.end.as_ref().and_then(|e| e.secret_files),
                 jsonl: path,
             });
         }
