@@ -239,7 +239,7 @@ export const ja: Record<keyof typeof en, string> = {
 
   // ------------------------------------------------------------- settings
   "settings.title": "バックアップ設定",
-  "settings.intro": "1 つの設定で、1 つの Git リポジトリの無視ファイル（Git で無視されているファイル。.gitignore の対象）を 1 つの保存先にバックアップします。",
+  "settings.intro": "1 つの設定で、1 つのフォルダー内にあるすべての Git リポジトリの無視ファイル（Git で無視されているファイル。.gitignore の対象）を 1 つの保存先にバックアップします。",
   "settings.add": "追加",
   "settings.runAll": "すべて実行",
   "settings.runNow": "今すぐ実行",

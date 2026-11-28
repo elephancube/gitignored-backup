@@ -237,7 +237,7 @@ export const en = {
 
   // ------------------------------------------------------------- settings
   "settings.title": "Backup settings",
-  "settings.intro": "Each setting backs up the ignored files of one Git repository to one destination.",
+  "settings.intro": "Each setting backs up the ignored files of every Git repository in one folder to one destination.",
   "settings.add": "Add",
   "settings.runAll": "Run all",
   "settings.runNow": "Run now",
