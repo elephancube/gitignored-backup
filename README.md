@@ -19,6 +19,7 @@ Screenshots will be added.
 ## Features
 
 - **Reads `.gitignore` properly**: nested `.gitignore` files, negation (`!`), `.git/info/exclude` and the global ignore file. Several backup settings can be registered, each with its own target, destination, mode and schedule.
+- **One repository or a whole folder of them**: the target folder can be a single Git repository or a folder such as `~/dev` (`C:\dev`). Every repository inside it is found, at any depth and also nested inside other repositories, and backed up with its own rules in that one setting. Files outside the repositories are not backed up.
 - **Two backup modes**
   - *Overwrite only* (default): new and changed files are copied; files deleted at the source are kept.
   - *Sync*: also mirrors deletions, but never deletes for real. Files that disappeared at the source are moved aside to `deleted/<date>/`. Nothing is deleted when the target is missing or empty, and a run stops and asks for confirmation when more than 30% would be moved aside.
@@ -110,6 +111,8 @@ destination/
             ├ logs/                 run logs (text and JSON Lines)
             └ identity.age, identity.age.bak, recipient.txt   (only with encryption)
 ```
+
+When the target folder holds several repositories, each keeps its place below the project folder (for example `myapp/web/.env` and `myapp/tools/cli/config/local.json`).
 
 Backed-up files are ordinary files, so you can open them without the app.
 

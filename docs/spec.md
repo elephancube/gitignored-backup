@@ -2,7 +2,7 @@
 
 English | [日本語](spec.ja.md)
 
-2026-11-26 (updated 2026-11-27)
+2026-11-26 (updated 2026-11-28)
 
 > This document (`docs/spec.md`) is the canonical specification. A Japanese translation is in [spec.ja.md](spec.ja.md); when they differ, this English version wins. Change the spec via pull request and update both files in the same PR.
 
@@ -61,16 +61,17 @@ Only versions for which the OS vendor provides security updates are supported. A
 
 ## 3. Core Features
 
-When you pick a folder, the app finds every `.gitignore` under it and copies the specified files and folders, with their structure, to the destination.
+When you pick a folder, the app finds every Git repository in it and every `.gitignore` of those repositories, and copies the ignored files and folders, with their structure, to the destination. The folder can be a single repository or a folder such as `~/dev` (`C:\dev`) that holds many.
 
 **Processing flow**
 
 1. Choose a backup setting (target folder, destination, etc.). Multiple settings can be registered, and each runs independently
-2. Recursively scan the target and find all `.gitignore` files
-3. Extract the ignored files and folders (those matching the patterns of each `.gitignore`)
-4. Remove anything covered by the backup exclusions (ch. 7)
-5. Copy to the destination according to the backup mode (ch. 4)
-6. Write the log (ch. 6)
+2. Find every Git repository in the target folder: the folder itself when it is a repository, every repository below it at any depth, and repositories nested inside other repositories (11.2)
+3. Scan each repository recursively and find all its `.gitignore` files
+4. Extract the ignored files and folders of each repository, by that repository's own rules (each `.gitignore`, its `.git/info/exclude`, its configuration). Files outside every repository are not backed up
+5. Remove anything covered by the backup exclusions (ch. 7)
+6. Copy to the destination according to the backup mode (ch. 4). Paths are relative to the target folder, so each repository keeps its place in the folder structure
+7. Write the log (ch. 6)
 
 **gitignore interpretation rules**
 
@@ -108,7 +109,7 @@ Multiple backup targets can be registered, and the destination, mode, schedule, 
 | Setting | Details | Default |
 | --- | --- | --- |
 | Name | Display name in the list | Target folder name |
-| Target folder | Root folder to scan | - |
+| Target folder | Folder to scan: a Git repository, or a folder containing one or more Git repositories (11.2) | - |
 | Destination folder | Copy destination | - |
 | Backup mode | Sync / Overwrite only | Overwrite only |
 | Change detection | Modified time + size / hash | Modified time + size |
@@ -261,8 +262,8 @@ There are seven screens. On launch the dashboard opens, showing run results and 
 | --- | --- |
 | Dashboard (home) | Run results, number of backed-up files (total and daily change), settings needing attention. Details below |
 | Settings list | Per setting: name, destination, mode, next run, last result. "Run all" and "Add" buttons |
-| Edit setting | Target folder, destination, mode, schedule, exclusions |
-| Scan results / preview | Tree of the files that will be targeted. Sizes, counts, secret warnings, counts of additions / updates / deletions |
+| Edit setting | Target folder (a folder containing one or more Git repositories; no repository found yet is only a warning), destination, mode, schedule, exclusions |
+| Scan results / preview | The repositories found in the target folder (path, ignored-file count, size, warnings). Tree of the files that will be targeted. Sizes, counts, secret warnings, counts of additions / updates / deletions, and the repositories whose deletions are held (11.6) |
 | Running | Progress bar, file being processed, cancel button |
 | History | List of results per run and log details. Filter by setting and result |
 | App settings | Auto-start, notifications, log retention, display language |
@@ -295,7 +296,7 @@ It aggregates locally stored logs (JSON Lines) for display. No external communic
 
 ## 9. Additional Features and Decisions
 
-Of the nine proposals, seven are implemented in the initial release (v1.0). Automatic detection of parent folders and a CLI version are not implemented.
+Of the nine proposals, eight are implemented in the initial release (v1.0). Automatic detection of parent folders is part of the target folder itself (11.2). A CLI version is not implemented.
 
 | Feature | Details | Priority | Decision |
 | --- | --- | --- | --- |
@@ -306,7 +307,7 @@ Of the nine proposals, seven are implemented in the initial release (v1.0). Auto
 | Settings export / import | Export the whole set of backup settings as JSON to reuse on another PC or within a team | Medium | Implement |
 | Destination free-space check | Checks the free space before running and does not start if it is insufficient | Low | Implement |
 | File change watching | Automatically backs up a few minutes after a target file is saved | Low | Implement |
-| Automatic detection of parent folders | Specify e.g. `~/dev` and the Git repositories under it become targets automatically | High | No |
+| Automatic detection of parent folders | Specify e.g. `~/dev` and the Git repositories under it become targets automatically. Implemented as the target folder rule: any folder can be the target, and every repository inside it (also nested ones) is backed up in that one setting (11.2) | High | Implement |
 | CLI version | Runnable from the command line. Can be built into the OS scheduler or scripts | Medium | No |
 
 ### Options and defaults
@@ -327,11 +328,11 @@ The features in ch. 4-7 (change detection, deletion-confirmation threshold, excl
 
 ## 10. Release Plan
 
-The initial release (v1.0) implements the core features and all seven features of ch. 9; distribution and signing are handled in v1.1.
+The initial release (v1.0) implements the core features and all eight features of ch. 9 chosen for implementation; distribution and signing are handled in v1.1.
 
 | Version | Contents |
 | --- | --- |
-| v1.0 | All features of ch. 1-8, and the seven features chosen for implementation in ch. 9. Distribution only via GitHub Releases (unsigned) |
+| v1.0 | All features of ch. 1-8, and the eight features chosen for implementation in ch. 9. Distribution only via GitHub Releases (unsigned) |
 | v1.1 | Distribution via winget and Homebrew, notarization of the Mac build, code signing of the Windows build. Done if the effort and development cost are not large |
 
 **Values decided for v1.0**
@@ -365,8 +366,11 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 
 | Issue | Decision | Reason |
 | --- | --- | --- |
-| Target folder | Limited to the root of a Git repository (it must have a `.git` folder or `.git` file). If not, the setting cannot be saved | To stay consistent with `.git/info/exclude` and per-repository configuration |
-| Nested repositories / submodules | Not entered. They are listed in the scan results with guidance to register them as separate settings | Git itself does not look inside them from the outer repository |
+| Target folder | Any folder. The Git repositories in it are found automatically (see "Repository discovery" below): the folder itself if it is a repository, every repository below it, and repositories nested inside other repositories. Saving a setting whose folder holds no repository gives a warning ("no Git repositories found yet"), not an error; a run with no repository fails (`no_repositories`) and deletes nothing | One setting can back up a whole `~/dev`. Each repository keeps its own `.git/info/exclude` and per-repository configuration |
+| Nested repositories / submodules | The outer repository's scan does not enter them (as Git does); each one is scanned as a repository of its own, with its own rules. Its files belong only to it | Git itself does not look inside them from the outer repository |
+| Files outside every repository | Not backed up | No repository ignores them |
+| Paths | Manifest paths, the backup exclusion patterns and restore paths are relative to the target folder (a custom pattern starting with `/` is anchored at the target folder). A repository below the target keeps its place: `web/api/.env` | One tree per setting at the destination |
+| Compatibility | A target that is itself a repository with no nested repository gives exactly the same paths and manifest entries as before; existing backups need no migration | - |
 | A file tracked by Git that matches .gitignore (e.g. `git add -f`) | Included in the backup targets. `.git/index` is not read | Backing up extra does no harm (safe side). The implementation is also simpler |
 | Ignored folders | All contents are targets. Using `!` inside an ignored folder does not take the file out of scope again | Same behavior as Git |
 | How `core.excludesFile` is read | If Git is available, obtain it by running `git config --path --get core.excludesFile` in the target folder. Otherwise read `~/.gitconfig` and `$XDG_CONFIG_HOME/git/config` (using the `ignore` crate's capability). `includeIf` is honored only when Git is available | Git's configuration is split across files and complex, so leave it to Git when Git is available |
@@ -374,6 +378,16 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 | Symbolic links, Windows junctions | Not followed and not copied. Recorded in the log as "skipped (link)" | - |
 | Backup exclusion preset "Other" | Stays ON by default | `core.excludesFile` defines which files count as ignored files, while presets remove unneeded junk from it; the roles differ. The scan results show the count of "items removed by presets" and let the user toggle them ON/OFF on the spot |
 | Cross-check test | Confirm the result matches the union of `git ls-files --others --ignored --exclude-standard` and `git ls-files --cached --ignored --exclude-standard` | To match the decision above that tracked files are included in the targets |
+
+**Repository discovery**
+
+- The target folder itself is a repository when it has a `.git` folder or `.git` file (the 1.0 rule, kept for compatibility). Nothing outside it is searched then; the repositories inside it are the nested repositories its scan finds
+- Otherwise the target folder is walked like the scanner walks: symbolic links and junctions are never followed, Windows paths are verbatim (11.8), `.git` folders are never entered, the reserved `.gitignored-backup` folder directly under the target is not entered, and folders matched by the backup exclusions (presets and custom patterns, e.g. `node_modules/`) are not searched, which keeps discovery fast
+- A sub-folder is a repository when its `.git` is valid by Git's own check (`objects/`, `refs/` and a valid `HEAD`, in the folder or behind a gitfile: submodules and linked worktrees). An invalid `.git` is a warning, and the folder is searched like any other. Discovery does not search inside a repository it found
+- Inside a repository, the nested repositories are those its scan finds (the scan does not enter excluded folders either; no second walk). Each is scanned in turn as a repository
+- Each repository is reported with its path relative to the target folder (`""` for the target itself). The preview lists them with their ignored-file count, size and warnings
+- A folder that cannot be listed during discovery is an "unreadable" skip: nothing backed up below it is deleted (11.6). A repository that cannot be scanned is reported with its error and its deletions are held
+- Saving a setting only checks that at least one repository exists (discovery, without scanning the repositories)
 
 ### 11.3 Destination identity file and use from multiple PCs
 
@@ -425,6 +439,7 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 | `first_backup`, `last_backup` | IDs of the first and the last run that backed it up |
 | `dest_size`, `dest_mtime_ns` | Size and modified time of the destination file itself. The copier checks and records them right after writing (on rebuild, the destination's metadata). Used to decide "destination is newer" and "changed at the destination". Old manifests lack them, so they may be omitted |
 
+- Top-level `repos` (next to `entries`): the repositories of the target folder (paths relative to it, `""` = the target itself) seen by the last run, plus repositories that vanished while their files are still recorded. Each entry belongs to the repository with the longest matching path prefix. A manifest without it (1.0, or rebuilt) means `[""]`, the target folder itself. The run sets it before copying, so it is saved with every save of the manifest; a "Clean up files no longer in scope" run leaves it unchanged
 - Writes go to a temporary file and are then renamed. During a run it is also rewritten every 1,000 items or every 30 seconds (so that an interrupted run keeps what was done so far)
 - "Destination is newer", "clean up files no longer in scope", "total count", and "change detection for encrypted files" are all decided from the manifest. The contents of destination files are not read (so that cloud "online-only" files are not downloaded)
 - If the manifest is corrupted or missing, it is rebuilt from the metadata of the files at the destination. No deletion is performed in a run that rebuilt it
@@ -477,11 +492,13 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 - What counts as a "deletion": files deleted at the source, and files that still exist at the source but are no longer ignored (in Sync mode both are moved aside to `deleted/`)
 - Denominator of the 30%: the number of files recorded in the manifest (the number of already-backed-up files for this setting)
 - Stop condition: deletions exceed 30% and number 10 or more (10 is a lower bound that prevents stopping every time when the file count is small; it can be changed in settings)
-- No deletion at all in these cases: the target folder is not found / is empty, the number of ignored files became 0, no `.gitignore` was found, or a run that rebuilt the manifest
+- No deletion at all in these cases: the target folder is not found / is empty, no Git repository was found in it (the run also fails, `no_repositories`), the number of ignored files became 0, no `.gitignore` was found, or a run that rebuilt the manifest
+- Per repository (target folders with several repositories, 11.2), in addition: the deletions of one repository are held (its records are kept and not counted as deletions) when the repository is in the manifest's `repos` but is not found now (removed, moved, renamed, its `.git` gone, not reachable) or cannot be scanned, when its scan found 0 ignored files, when it has no `.gitignore`, or when its scan had warnings. A record belongs to the repository with the longest matching path prefix (11.4). The other repositories' deletions go on, and the threshold (30% and 10 or more; the denominator is still every manifest entry) applies to them. The held repositories, their reasons and the number of records kept are listed in the plan, the preview and the review prompt
+- A repository that vanished stays in the manifest's `repos` while it still owns records, so its backup is kept (and can be restored) until it comes back; a folder that becomes a repository of its own takes its records with it and holds them while it has no `.gitignore` or no ignored files
 - Planner notes:
   - "Empty" means nothing exists besides `.git`. If the folder cannot be listed, it is treated the same as "not found"
   - A run with no manifest (the first run) also performs no deletion
-  - A run in which the scan produced warnings (a `.gitignore` could not be read, an invalid line, a gitdir that could not be resolved, etc.) also performs no deletion, because ignored files may be missing and files that still exist could be mistaken for "gone"
+  - A run in which the scan produced warnings (a `.gitignore` could not be read, an invalid line, a gitdir that could not be resolved, etc.) also performs no deletion, because ignored files may be missing and files that still exist could be mistaken for "gone". A warning of one repository's scan holds only that repository; a warning that belongs to no repository (found while searching the target folder, e.g. an invalid `.git`) holds every deletion
   - Records of files and folders the scan could not read (for a folder, everything inside it) are not counted as deletions
   - Exactly 30% does not stop (it stops when it "exceeds"). The count lower bound is "or more"
   - A record whose destination copy is already gone is only dropped from the manifest without moving anything (it still counts toward the deletion count)
@@ -489,7 +506,7 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
   - In other cases where the destination name overlaps the backup of another file (e.g. an encrypted `p` (`p.age`) was deleted at the source and a different `p.age` was newly created), the one already backed up takes priority. In Sync mode the old one is treated as an ordinary deletion (subject to the 30% criterion and the no-deletion conditions), and the new one becomes a warning and is copied in a run after the old one has been moved aside. In Overwrite-only mode the new one becomes an error (the old copy is left untouched; "Clean up files no longer in scope" can tidy it up)
   - When an old backup file that no longer exists at the source sits where a folder for a new file needs to be (a `config` file became a `config/` folder), then in both modes the old file is moved to `versions/<relative path>/<timestamp><extension>` right before writing. Its contents are kept, so it does not count as a deletion and is not affected by the no-deletion conditions. Conversely, when an old backup folder (containing files) sits where a new file belongs, the folder is not moved as a whole and it becomes an error; however, if all the files inside are moved aside in this run, it becomes a warning and the copy happens in the next run
   - A record whose name at the destination is a folder becomes an error without being moved aside
-  - "Clean up files no longer in scope" (Overwrite-only mode) also shows no list under the same conditions as above
+  - "Clean up files no longer in scope" (Overwrite-only mode) also shows no list under the same conditions as above, and leaves out the records of held repositories
 
 ### 11.7 Layout of previous versions and moved-aside files
 
@@ -548,7 +565,7 @@ Detailed rules for implementing ch. 1-10 (decided 2026-11-27). Every number can 
 | Wake and app start | All scheduled runs wait until 2 minutes after the PC woke or the app started. The OS layer reports wakes; as a safety net the scheduler also treats a gap of more than 2 minutes between its once-a-minute ticks as a wake. Watch-triggered runs wait the same way. "Once at app launch" runs once per app start, after that delay; if paused, after the pause. A run of a watched setting that was skipped because the destination is unreachable, the lock is busy, another run is active or the app is paused is tried again after the next quiet period |
 | Pause scope | The pause is app-wide and is saved (`Until` an instant, or until resumed). "Rest of today" ends at the next local midnight. While paused nothing is started, including watch-triggered runs; their pending change is kept. An unknown kind of pause in the file counts as "until resumed" (the safe side) |
 | Time zone | The scheduler gets the PC's UTC offset for any instant from a provider (OS time zone rules, not `time`'s local-offset, which is unusable in a multi-threaded process on macOS). Spring-forward: a nonexistent local time runs at the moment of the change; fall-back: a repeated local time counts as its first occurrence only, so it runs once (an hourly schedule skips the repeated hour's second pass) |
-| Watch filter | A change counts when its path is an ignored file that the scan would back up (same `.gitignore`, `info/exclude`, global-ignore and exclusion rules; nothing inside a nested repository, as in the scan). `.git/`, the app's `*.gbtmp` temp files and `.gitignored-backup/` never count. A `.gitignore` counts (and reloads the rules) only where the scan reads it: not inside an ignored folder, a nested repository or the reserved folder; `.git/info/exclude` is also checked for changes on each poll (a linked worktree keeps it outside the watched folder). A folder that is created, renamed or removed counts (it may hold ignored files that no event names, and a moved-in folder can bring a `.gitignore`); a removed or renamed path of unknown kind counts only when its name has no extension, so an editor's save-by-rename does not trigger runs. Lost events (buffer overflow, rescan notice, watcher error) count as a change; the run rescans everything anyway. If the watcher dies (an OS error, or the watched folder itself was removed or renamed) the pending change is kept and the watcher is restarted at the next sync. Windows 8.3 short names in events are resolved to long names. Every relevant change moves the deadline, so a long build delays the run until it calms down. Runs use the `watch` trigger (11.9) |
+| Watch filter | A change counts when its path is an ignored file that the scan would back up (same `.gitignore`, `info/exclude`, global-ignore and exclusion rules). Each path is judged by the rules of the deepest repository that holds it, so a path inside a nested repository follows that repository's rules; a path outside every repository never counts. A `.git` that is created, removed or renamed anywhere below the target (and the `HEAD` written into a new `.git`), and a folder created, renamed or removed outside the repositories or holding one, count as a change, and the repositories are found again at the next poll (not on the OS event thread). A target folder without any repository can be watched, so a repository created later is noticed. `.git/`, the app's `*.gbtmp` temp files and `.gitignored-backup/` never count. A `.gitignore` counts (and reloads the rules) only where the scan reads it: not inside an ignored folder, a nested repository or the reserved folder; `.git/info/exclude` is also checked for changes on each poll (a linked worktree keeps it outside the watched folder). A folder that is created, renamed or removed counts (it may hold ignored files that no event names, and a moved-in folder can bring a `.gitignore`); a removed or renamed path of unknown kind counts only when its name has no extension, so an editor's save-by-rename does not trigger runs. Lost events (buffer overflow, rescan notice, watcher error) count as a change; the run rescans everything anyway. If the watcher dies (an OS error, or the watched folder itself was removed or renamed) the pending change is kept and the watcher is restarted at the next sync. Windows 8.3 short names in events are resolved to long names. Every relevant change moves the deadline, so a long build delays the run until it calms down. Runs use the `watch` trigger (11.9) |
 
 ### 11.12 Log and aggregate formats
 
@@ -604,7 +621,7 @@ When loading, if only a single value is invalid (an unknown enum value, a wrong 
 - The name written at the restore destination is the original on-disk spelling (the stored name without `.age`). Names are never trusted as text alone. These make that file an error and nothing is written: an invalid path under the manifest rules (11.4); a component that is `.git` or the managed folder or an alias of one (compared case-insensitively after removing HFS-ignorable code points U+200C-U+200F, U+202A-U+202E, U+206A-U+206F, U+FEFF, an NTFS stream suffix `:…` and trailing dots and spaces; also Git's short-name form `git~N`); a name shaped like a temporary file; on Windows, a name unusable on Windows (11.8); an existing parent that is a link, a junction or not a folder; a folder or link at the target; two selections that differ only in case or Unicode normalization (the second). In addition every existing parent folder (at planning and again while writing, also right after creating one) and an existing target file are resolved to their real path (`canonicalize`: 8.3 short names, case, junctions), which must stay below the real restore folder, contain no `.git` or managed-folder component, and not be inside the backup's project folder. A restore folder inside the backup's project folder is refused
 - Identical check when a file exists at the target: unencrypted copies by size and BLAKE3 of both; encrypted ones by the keyed hash when this PC has the local key, otherwise as identical when the size equals the recorded one and the modified time is within 2 seconds (contents are not decrypted for the comparison). Encrypted previous versions and moved-aside copies, and stale records, are "unknown". Identical files are skipped
 - A file that differs (or may differ): "ask" lists it as a conflict to decide per file or for all (one left undecided is not touched); "overwrite" first renames the local file to `<stem>.before-restore-<YYYYMMDD-HHMMSS><extension>` next to it (local time; `-2`, `-3` after the stamp on a collision; the extension stays last so that a rule such as `*.pem` still ignores `key.before-restore-….pem`; a name without an extension such as `.env` becomes `.env.before-restore-…`), then renames the restored file in; "skip" leaves it
-- Files left in the work tree: after the restore, every kept-aside file (and any temporary file that could not be removed) is checked against the repository's ignore rules with the scanner's matcher; one that Git does not ignore is reported (`KeptFileNotIgnored`), and the UI shows it prominently with "do not commit this". When the rules cannot be read (not a repository), every such file is reported
+- Files left in the work tree: after the restore, every kept-aside file (and any temporary file that could not be removed) is checked against the ignore rules of the repository that holds it (a scan of the restore folder, 11.2); one that Git does not ignore is reported (`KeptFileNotIgnored`), and the UI shows it prominently with "do not commit this". When the rules cannot be read (outside every repository), every such file is reported. Restore paths are relative to the target folder, and a `.git` component is refused at any depth, including inside a nested repository
 - "Restore everything after `git clone`": every current file at its latest point into the original target folder; identical files are skipped and other existing files become conflicts. Moved-aside files are not included
 - The plan is never trusted on its own: it must belong to the opened backup (`backup_id`, project folder), and each item is derived again from the opened backup (stored copy, target name, encryption, size and time of the stored copy) and refused when it differs; the stored copy's path must be a valid stored name, or exactly `.gitignored-backup/versions/…` / `.gitignored-backup/deleted/…` for history
 - Writing: temporary file `.<name>.<UUID>.restore.gbtmp` next to the target, fsync, modified time (the manifest's source time for the current copy; the stored copy's for previous versions, moved-aside copies and stale records), the read-only attribute on Windows and the permission bits on Mac taken from the stored copy, then a rename that never replaces. On Mac the bits are limited by the umask, and a file that matches the secret patterns (11.16) or was encrypted gets at most `0600`. Missing parent folders are created one level at a time; those created for a file that then fails are removed again if empty. Right before the rename the target is checked again; if it changed since the plan, that file is an error and nothing is overwritten. A stored copy whose size or modified time differs from the plan is an error. Leftover temporary files of an earlier, interrupted restore (exactly the `.restore.gbtmp` pattern, regular files only) are removed from the folders a restore writes to
@@ -663,7 +680,7 @@ How the orchestrator (`crates/core/src/runner`) runs one backup setting. Each st
 2. **Connection check** (11.3); the result decides as in the table below. On the first run, when nothing is at the project folder, the user confirms, the check is done again (it must still be "nothing there"), and `backup.json` is created; right before it is written, the project folder is checked once more and anything other than an empty management folder (files arriving through a sync client meanwhile, a `lock`, a `manifest.json`) is never adopted: the folders just created are removed if empty and the run fails with another name proposed. The `backup_id` is stored in the setting at once (11.10); if the app cannot store it, the run stops before copying (`setting_not_saved`; the identity stays)
 3. **Lock**. Held by someone else or being taken over -> skipped `lock_busy`. Then the connection check is **redone under the lock**; anything other than "OK, same `backup_id`" stops the run as the table says (the result is flagged "destination changed"). Then the destination log is opened, leftover temporary files are removed, case sensitivity is probed and the free space is read
 4. **Manifest**: loaded. Missing on a run after the first success, or unreadable as a manifest (broken JSON, unknown format, another `backup_id`, invalid entries) -> rebuilt from the destination (no deletion in that run, 11.4). A read I/O error -> failed. Missing before the first success -> none (first run). Then, when encryption is on (11.13), still under the lock: with no recipient pinned in the setting yet, a manual run asks the user to set encryption up (the answer carries the passphrase), sets up or adopts the backup's identity, and pins its recipient in the setting (if the app cannot store it, the run stops; nothing is encrypted to an unpinned key); a non-manual run fails `encryption_not_set_up` (notified). With a pin, `recipient.txt` and an identity file must be there and match it, otherwise the run fails `encryption_key_mismatch` (notified) and nothing is encrypted; a pinned setting is never set up again by a run. The local hash key (11.5) is loaded or created and used for the keyed hashes
-5. **Scan and plan**. A manual run shows the plan and waits for confirmation when it is the first run, when deletions exceed the threshold, when new secret-looking files were found, or when a Sync run would move files to `deleted/`. Cancel -> cancelled; only the logs are written. Other triggers never ask: over the threshold the plan is aborted (11.6, 11.9). A source folder that cannot be scanned -> failed
+5. **Scan and plan**. A manual run shows the plan and waits for confirmation when it is the first run, when deletions exceed the threshold, when new secret-looking files were found, or when a Sync run would move files to `deleted/`. Cancel -> cancelled; only the logs are written. Other triggers never ask: over the threshold the plan is aborted (11.6, 11.9). A source folder that cannot be scanned -> failed. A target folder with no Git repository -> failed (`no_repositories`, notified; nothing is copied or deleted). Repositories whose deletions are held are listed in the review prompt
 6. **Copy** (the copier), with cancellation and progress; one log line per action is written as it happens
 7. **After a completed run** (Success or Partial failure): a rebuilt manifest is marked trusted and saved, only while the lock is still ours (11.4); `first_run_done` is set after the first success
 8. **Daily aggregates** (one writer at a time), **log retention** (local, and this PC's destination logs), **lock release**
