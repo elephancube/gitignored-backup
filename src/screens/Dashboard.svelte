@@ -5,7 +5,7 @@
   import { app } from "../lib/stores/app.svelte";
   import { router } from "../lib/stores/router.svelte";
   import { t, tn, num, delta, bytes, dateTime, relative } from "../lib/i18n/index.svelte";
-  import { describeError, resultLabel } from "../lib/labels";
+  import { describeError, resultLabel, nextRunReason } from "../lib/labels";
   import { runAll, followUps } from "../lib/actions";
   import DailyChart from "../components/DailyChart.svelte";
   import StatusBadge from "../components/StatusBadge.svelte";
@@ -265,7 +265,15 @@
                     {#if !s.enabled}<span class="muted small-text">({t("settings.disabled")})</span>{/if}
                   </td>
                   <td><StatusBadge status={s.last_result?.status} reason={s.last_result?.reason} compact /></td>
-                  <td class="nowrap">{s.next_run ? dateTime(s.next_run) : t("settings.noNextRun")}</td>
+                  <td class="nowrap">
+                    {#if s.next_run}
+                      {dateTime(s.next_run)}
+                    {:else}
+                      {@const full = app.settings.find((x) => x.setting.id === s.setting_id)}
+                      {@const why = full ? nextRunReason(full) : null}
+                      {#if why}<span class:muted={why.kind !== "first_run"} title={why.hint}>{why.label}</span>{:else}{t("settings.noNextRun")}{/if}
+                    {/if}
+                  </td>
                   <td class="num nowrap">{num(s.total_files)} <span class="muted">({delta(s.files_delta)})</span></td>
                 </tr>
               {/each}

@@ -7,7 +7,7 @@
   import { toast } from "../lib/stores/toasts.svelte";
   import { dialogs } from "../lib/stores/dialogs.svelte";
   import { t, dateTime } from "../lib/i18n/index.svelte";
-  import { modeLabel, scheduleLabel, describeError } from "../lib/labels";
+  import { modeLabel, scheduleLabel, describeError, nextRunReason } from "../lib/labels";
   import { runNow, runAll, guarded, followUps } from "../lib/actions";
   import StatusBadge from "../components/StatusBadge.svelte";
   import Icon from "../components/Icon.svelte";
@@ -135,7 +135,6 @@
                 <div class="muted small-text path ellipsis" title={st.target_folder}>{st.target_folder}</div>
                 <div class="tags">
                   {#if st.needs_review}<span class="tag warn"><Icon name="warning" size={12} /> {t("settings.needsReview")}</span>{/if}
-                  {#if !st.first_run_done}<span class="tag"><Icon name="info" size={12} /> {t("settings.firstRunPending")}</span>{/if}
                   {#if st.encryption !== "off"}<span class="tag"><Icon name="lock" size={12} /> {t(`encryption.policy.${st.encryption}`)}</span>{/if}
                   {#if s.watching}<span class="tag"><Icon name="eye" size={12} /> {t("settings.watching")}</span>{/if}
                   {#if s.watch_error}<span class="tag warn" title={s.watch_error}><Icon name="warning" size={12} /> {t("settings.watchError")}</span>{/if}
@@ -147,7 +146,18 @@
               </td>
               <td>{modeLabel(st.mode)}</td>
               <td>
-                <div>{s.next_run ? dateTime(s.next_run) : t("settings.noNextRun")}</div>
+                {#if s.next_run}
+                  <div>{dateTime(s.next_run)}</div>
+                {:else}
+                  {@const why = nextRunReason(s)}
+                  {#if why?.kind === "first_run"}
+                    <span class="tag info" title={why.hint}><Icon name="info" size={12} /> {why.label}</span>
+                  {:else if why}
+                    <div class="muted">{why.label}</div>
+                  {:else}
+                    <div>{t("settings.noNextRun")}</div>
+                  {/if}
+                {/if}
                 <div class="muted small-text">{scheduleLabel(st.schedule)}</div>
               </td>
               <td>
@@ -159,7 +169,7 @@
               </td>
               <td class="actions-cell">
                 <div class="row nowrap">
-                  <button class="small" onclick={() => void runNow(st.id)} disabled={!!app.configError}>
+                  <button class={st.first_run_done || s.running ? "small" : "small primary"} onclick={() => void runNow(st.id)} disabled={!!app.configError}>
                     <Icon name="play" size={12} /> {t("settings.runNow")}
                   </button>
                   <div class="menu-wrap">
@@ -264,6 +274,11 @@
     border-radius: 3px;
     background: var(--muted-soft);
     color: var(--text-2);
+  }
+  .tag.info {
+    background: var(--info-soft);
+    color: var(--info);
+    font-weight: 600;
   }
   .tag.warn {
     background: var(--warn-soft);

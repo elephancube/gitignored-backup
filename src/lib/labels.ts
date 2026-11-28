@@ -234,3 +234,33 @@ export function countsSummary(c: api.RunCounts | null | undefined): string {
   if (c.errors || c.failed) parts.push(tn("counts.errors", c.errors || c.failed));
   return parts.length ? parts.join(" · ") : t("counts.noChanges");
 }
+
+export type NextRunReasonKind =
+  | "running"
+  | "disabled"
+  | "needs_review"
+  | "first_run"
+  | "manual"
+  | "on_startup";
+
+/** Why a setting has no next run (`next_run` is null), or null when it has one.
+ *  Mirrors the backend: automation is off unless enabled, first run done and
+ *  not needing review; manual and on-startup schedules have no clock time. */
+export function nextRunReason(
+  s: Pick<api.SettingSummary, "setting" | "next_run" | "running">,
+): { kind: NextRunReasonKind; label: string; hint?: string } | null {
+  if (s.next_run) return null;
+  const st = s.setting;
+  const make = (kind: NextRunReasonKind) => ({
+    kind,
+    label: t(`settings.nextNone.${kind}` as Key),
+    ...(kind === "first_run" ? { hint: t("settings.nextNone.first_run_hint") } : {}),
+  });
+  if (s.running) return make("running");
+  if (!st.enabled) return make("disabled");
+  if (st.needs_review) return make("needs_review");
+  if (!st.first_run_done) return make("first_run");
+  if (st.schedule.type === "manual") return make("manual");
+  if (st.schedule.type === "on_startup") return make("on_startup");
+  return null;
+}
