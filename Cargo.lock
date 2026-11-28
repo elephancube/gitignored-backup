@@ -1764,7 +1764,7 @@ dependencies = [
 
 [[package]]
 name = "gitignored-backup"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "block2",
  "gitignored-backup-core",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "gitignored-backup-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "age",
  "apple-native-keyring-store",

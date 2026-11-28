@@ -1,7 +1,7 @@
 {
   "name": "gitignored-backup",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "packageManager": "pnpm@11.20.0",
   "type": "module",
