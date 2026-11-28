@@ -1,4 +1,5 @@
 //! The other entry points: [`run_all`], [`take_over_setting`],
+//! [`forget_repository`],
 //! [`start_new_backup`] and [`clean_up_orphans`].
 
 use std::fs;
@@ -461,4 +462,95 @@ fn orphan_plan(
             .map(|e| e.path.clone())
             .collect(),
     }
+}
+
+// ------------------------------------------------- forget a repository
+
+/// Why "Forget this repository" did not happen.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ForgetRepoError {
+    #[error("another run is active")]
+    PreviousRunActive,
+    #[error("the setting has never been backed up (no backup_id)")]
+    NoBackupId,
+    #[error("the destination cannot be used now: {0}")]
+    NotAvailable(String),
+    #[error("the destination is locked: {0}")]
+    LockBusy(String),
+    #[error("the destination changed: {0}")]
+    DestinationChanged(String),
+    #[error("the manifest cannot be used: {0}")]
+    Manifest(String),
+    #[error("{0}")]
+    Destination(String),
+}
+
+/// "Forget this repository" (11.6): removes `repo_path` from the manifest's
+/// repository list, under the lock, so that a repository that vanished is
+/// no longer held. Its backed-up files then follow the normal deletion
+/// rules of the next run (Sync mode: moved aside to `deleted/`, subject to
+/// the threshold). The app asks the user first. Returns whether the
+/// repository was in the list.
+pub fn forget_repository(
+    setting: &BackupSetting,
+    env: &mut RunEnv<'_>,
+    repo_path: &str,
+) -> Result<bool, ForgetRepoError> {
+    let guard = env.guard;
+    let _slot = guard
+        .try_enter()
+        .ok_or(ForgetRepoError::PreviousRunActive)?;
+    let backup_id = setting.backup_id.ok_or(ForgetRepoError::NoBackupId)?;
+    let owner_id = env.owner_id;
+    let check = || {
+        dest::check_destination(
+            &setting.dest_root,
+            &setting.project_name,
+            Some(backup_id),
+            owner_id,
+        )
+    };
+    match check() {
+        DestCheck::Ok { .. } => {}
+        other => return Err(ForgetRepoError::NotAvailable(format!("{other:?}"))),
+    }
+    let meta = dest::meta_dir(&setting.dest_root, &setting.project_name)
+        .map_err(|e| ForgetRepoError::Destination(e.to_string()))?;
+    let clock = LocalClock {
+        clock: env.clock,
+        offset: env.local_offset,
+    };
+    let lock = match dest::acquire_lock(&meta, &env.host, env.owner_id, &clock) {
+        Ok(a) => a.guard,
+        Err(e @ (LockError::Held(_) | LockError::Busy | LockError::Lost)) => {
+            return Err(ForgetRepoError::LockBusy(e.to_string()));
+        }
+        Err(e) => return Err(ForgetRepoError::Destination(e.to_string())),
+    };
+    match check() {
+        DestCheck::Ok { identity } if identity.backup_id == backup_id => {}
+        other => return Err(ForgetRepoError::DestinationChanged(format!("{other:?}"))),
+    }
+    let mut manifest = match Manifest::load(&meta, backup_id) {
+        Ok(Some(m)) => m,
+        Ok(None) => return Err(ForgetRepoError::Manifest("no manifest yet".into())),
+        Err(e) => return Err(ForgetRepoError::Manifest(e.to_string())),
+    };
+    if !manifest.forget_repo(repo_path) {
+        return Ok(false);
+    }
+    match lock.is_held() {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(ForgetRepoError::LockBusy(
+                "the lock is no longer held".into(),
+            ));
+        }
+        Err(e) => return Err(ForgetRepoError::Destination(e.to_string())),
+    }
+    manifest
+        .save_at(&meta, env.now())
+        .map_err(|e| ForgetRepoError::Destination(e.to_string()))?;
+    drop(lock);
+    Ok(true)
 }

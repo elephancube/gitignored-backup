@@ -392,6 +392,18 @@ pub async fn confirmation_page(
     b.confirm.page(id, list, offset, check_limit(limit)?)
 }
 
+/// "Forget this repository" (11.6): the UI has asked the user already.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn forget_repository(b: B<'_>, id: Uuid, repo_path: String) -> ApiResult<bool> {
+    let b = Arc::clone(&b);
+    submit_and_wait(&b, |reply| Job::ForgetRepository {
+        setting_id: id,
+        repo_path,
+        reply,
+    })
+    .await
+}
+
 /// "Take over on this PC" (asks for confirmation through the bridge).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn take_over(b: B<'_>, id: Uuid) -> ApiResult<BackupIdentity> {

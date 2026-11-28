@@ -7,7 +7,7 @@
   import { repoHoldLabel, repoPathLabel } from "../lib/labels";
   import Notice from "./Notice.svelte";
 
-  let { repos }: { repos: api.RepoHold[] } = $props();
+  let { repos, onForget }: { repos: api.RepoHold[]; onForget?: (path: string) => void } = $props();
 </script>
 
 {#if repos.length}
@@ -18,6 +18,9 @@
           <span class="path">{repoPathLabel(r.path)}</span>
           — {r.reasons.map(repoHoldLabel).join(", ")}
           <span class="muted">({t("plan.heldRepoCount", { n: num(r.held) })})</span>
+          {#if onForget && r.reasons.some((x) => x.kind === "missing")}
+            <button class="small" onclick={() => onForget(r.path)}>{t("forget.button")}</button>
+          {/if}
         </li>
       {/each}
     </ul>

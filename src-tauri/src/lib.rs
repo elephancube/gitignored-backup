@@ -167,6 +167,7 @@ pub fn run() {
             commands::answer_confirmation,
             commands::confirmation_page,
             commands::take_over,
+            commands::forget_repository,
             commands::start_new_backup,
             commands::clean_up_orphans,
             commands::history,

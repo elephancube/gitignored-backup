@@ -595,6 +595,16 @@ impl Walker<'_> {
                         }
                     }
                     Kind::Dir => {
+                        // Nested repositories are not looked for inside the
+                        // backup exclusions (11.2): an excluded repository
+                        // is skipped whole (Git would not apply the outer
+                        // rules inside it either).
+                        if let Some(reason) = self.excluded(&c.key, true, true)
+                            && matches!(git::inspect_dot_git(&c.abs), git::DotGit::Repo { .. })
+                        {
+                            self.skip(&c.path, true, reason);
+                            continue;
+                        }
                         if self.handle_dot_git(&c, |w| w.is_ignored(&c.key, true)) {
                             continue;
                         }
@@ -640,8 +650,11 @@ impl Walker<'_> {
                 self.skip(&c.path, false, SkipReason::TooLarge { size, limit });
                 return;
             }
+            // Secret patterns, like the exclusions, match the path relative
+            // to the target folder.
+            let full = format!("{}{}", self.prefix, c.key);
             let is_secret = matches!(
-                self.secrets.gi.matched(Path::new(&c.key), false),
+                self.secrets.gi.matched(Path::new(&full), false),
                 Match::Ignore(_)
             );
             self.entries.push(ScanEntry {
@@ -675,7 +688,11 @@ impl Walker<'_> {
                 Kind::Link => self.skip(&child.path, false, SkipReason::Link),
                 Kind::Other => self.skip(&child.path, false, not_regular()),
                 Kind::Dir => {
-                    if !self.handle_dot_git(&child, |_| true) {
+                    // An excluded folder is skipped by `take_ignored`
+                    // before any nested repository check (11.2).
+                    if self.excluded(&child.key, true, false).is_some()
+                        || !self.handle_dot_git(&child, |_| true)
+                    {
                         self.take_ignored(child, false);
                     }
                 }

@@ -315,6 +315,12 @@ impl PathMatcher {
 
     /// Where `comps` (a path below the root) lies, like the scan walk.
     fn locate(&mut self, comps: &[String], leaf_is_dir: bool) -> Scope {
+        self.locate_with(comps, leaf_is_dir, leaf_is_dir)
+    }
+
+    /// [`locate`](Self::locate); `leaf_nested`: whether the leaf itself
+    /// counts when it is a nested repository.
+    fn locate_with(&mut self, comps: &[String], leaf_is_dir: bool, leaf_nested: bool) -> Scope {
         let n = comps.len();
         let mut keys: Vec<String> = Vec::with_capacity(n);
         for c in comps {
@@ -323,7 +329,7 @@ impl PathMatcher {
         }
         // A nested repository is never entered, whatever the ignore rules say.
         for (i, k) in keys.iter().enumerate() {
-            if (i + 1 < n || leaf_is_dir) && self.is_nested_repo(k) {
+            if (i + 1 < n || leaf_nested) && self.is_nested_repo(k) {
                 return Scope::Nested;
             }
         }
@@ -362,6 +368,23 @@ impl PathMatcher {
             return false;
         }
         self.locate(&comps, is_dir) != Scope::Nested
+    }
+
+    /// Whether the folder `path` is (or lies in) an ignored subtree of this
+    /// repository, or lies inside a nested repository (the folder itself
+    /// may be one). The watcher ignores a `.git` that appears there (build
+    /// output, vendored clones).
+    pub fn in_ignored_subtree(&mut self, path: &Path) -> bool {
+        let Some(comps) = self.components(path) else {
+            return false;
+        };
+        if comps.is_empty() {
+            return false;
+        }
+        matches!(
+            self.locate_with(&comps, true, false),
+            Scope::Ignored(_) | Scope::Nested
+        )
     }
 
     /// Classifies `path`. `is_dir` is the kind of the leaf; when it is

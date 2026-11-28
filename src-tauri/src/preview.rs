@@ -45,6 +45,8 @@ pub struct PreviewRepo {
     /// Path below the target folder; `""` is the target itself.
     pub path: String,
     pub git_file: bool,
+    /// A nested repository that the repository holding it ignores.
+    pub ignored: bool,
     pub file_count: u64,
     pub total_size: u64,
     pub secret_count: u64,
@@ -58,6 +60,7 @@ impl PreviewRepo {
         Self {
             path: r.path.clone(),
             git_file: r.git_file,
+            ignored: r.ignored,
             file_count: r.file_count,
             total_size: r.total_size,
             secret_count: r.secret_count,
@@ -80,6 +83,9 @@ pub struct Preview {
     /// Every repository found in the target folder, in path order. Empty:
     /// the target holds no repository (a run fails).
     pub repos: Vec<PreviewRepo>,
+    /// The target is not a repository but lies inside this one (11.2):
+    /// only the repositories nested below the target are backed up.
+    pub enclosing_repository: Option<PathBuf>,
     /// Paths of the secret-looking files that would be backed up.
     pub secrets: Vec<String>,
     pub destination: DestStatus,
@@ -203,6 +209,7 @@ pub fn build_preview(
         global_excludes_file: scan.global_excludes_file.clone(),
         warnings: scan.warnings.clone(),
         repos: scan.repos.iter().map(PreviewRepo::of).collect(),
+        enclosing_repository: scanner::enclosing_repository(&setting.target_folder),
         secrets: scan
             .entries
             .iter()
@@ -307,6 +314,7 @@ mod tests {
         .unwrap();
         let paths: Vec<&str> = p.repos.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(paths, ["a", "group/b"]);
+        assert_eq!(p.enclosing_repository, None);
         assert_eq!(p.repos[0].file_count, 1);
         assert_eq!(p.repos[0].secret_count, 1);
         assert_eq!(p.repos[1].total_size, 5);
@@ -326,6 +334,22 @@ mod tests {
         )
         .unwrap();
         assert!(p.repos.is_empty());
+
+        // A sub-folder of a repository says so.
+        fs::create_dir_all(dev.join("a/sub")).unwrap();
+        let setting = BackupSetting::new(dev.join("a/sub"), tmp.path().join("missing"));
+        let (p, _) = build_preview(
+            &setting,
+            &AppSettings::default(),
+            tmp.path(),
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        assert!(
+            p.enclosing_repository
+                .as_deref()
+                .is_some_and(|r| r.ends_with("a"))
+        );
     }
 
     #[test]

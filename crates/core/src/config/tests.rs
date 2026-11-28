@@ -924,3 +924,25 @@ fn every_issue_kind_serializes() {
         assert!(v.get("kind").and_then(|k| k.as_str()).is_some(), "{v}");
     }
 }
+
+#[test]
+fn a_target_inside_a_repository_is_a_warning() {
+    let dir = tmp();
+    let mut s = setting_in(dir.path(), "app");
+    let web = mkdir(dir.path(), "web");
+    let g = mkdir(&web, ".git");
+    std::fs::create_dir_all(g.join("objects")).unwrap();
+    std::fs::create_dir_all(g.join("refs")).unwrap();
+    std::fs::write(g.join("HEAD"), "ref: refs/heads/main").unwrap();
+    s.target_folder = mkdir(&web, "packages");
+    let w = s.check_target();
+    assert!(
+        w.iter().any(|i| matches!(&i.kind, IssueKind::TargetInsideRepository { repo_path } if repo_path.ends_with("web"))),
+        "{w:?}"
+    );
+    assert!(w.iter().all(|i| i.severity() == Severity::Warning));
+    assert!(s.validate().is_empty());
+    // The repository itself is fine.
+    s.target_folder = web;
+    assert!(s.check_target().is_empty(), "{:?}", s.check_target());
+}

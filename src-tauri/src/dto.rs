@@ -178,6 +178,7 @@ pub enum WorkKind {
     NewBackup,
     Restore,
     ChangePassphrase,
+    ForgetRepository,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

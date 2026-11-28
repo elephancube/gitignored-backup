@@ -10,9 +10,10 @@
 //! `.gitignored-backup/` folder never count. A changed `.gitignore` (or
 //! `.git/info/exclude`) reloads the rules and counts as a change, because
 //! files may have become ignored. A `.git` created, removed or renamed
-//! anywhere under the target, and a folder that appears, moves or vanishes
-//! outside the repositories (or holds one), counts as a change and makes the
-//! next [`WatchManager::poll`] find the repositories again.
+//! under the target (not inside the exclusions or an ignored folder), a
+//! repository moved in, and a folder that appears, moves or vanishes outside
+//! the repositories (or holds one) request a rediscovery; it counts as a
+//! change only when the set of repositories really changed.
 //!
 //! A relevant change starts / extends a quiet period ([`Debouncer`]); when it
 //! has passed (default 5 minutes) the setting is *due*. Lost events (buffer
@@ -34,6 +35,11 @@
 //!   2 minutes after a wake or app start): the network may not be back yet.
 //!   Call `SchedulerState::on_tick` on every tick so a suspended process
 //!   counts as woken even if the OS notification was missed.
+//! - Regularly (e.g. with `poll`): [`WatchManager::rediscovery_jobs`] under
+//!   the manager's lock, then [`PendingRediscovery::run`] each without it
+//!   (discovery only, no scan; at most once per [`REDISCOVERY_INTERVAL`]
+//!   per setting). While a target has no repository, `poll` returns nothing
+//!   for it.
 //! - A run that was skipped or could not start (see [`should_retrigger`]:
 //!   destination unreachable, lock busy, another run active, paused): call
 //!   [`WatchManager::retrigger`] so it is tried again after the quiet period.
@@ -61,7 +67,7 @@ use uuid::Uuid;
 use crate::config::BackupSetting;
 use crate::dest;
 use crate::runner::{OutcomeReason, RunOutcome};
-use crate::scanner::{PathClass, ScanError, ScanOptions, TargetMatcher};
+use crate::scanner::{PathClass, Rediscovery, ScanError, ScanOptions, TargetMatcher};
 
 pub use debounce::Debouncer;
 
@@ -107,7 +113,12 @@ struct Shared {
     /// The OS reported an error or the root vanished: no more reliable
     /// events until restarted.
     dead: bool,
+    /// When the last rediscovery started (rate limit).
+    last_rediscovery: Option<Instant>,
 }
+
+/// At most one rediscovery per setting in this period; requests coalesce.
+pub const REDISCOVERY_INTERVAL: Duration = Duration::from_secs(30);
 
 fn lock(m: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -246,10 +257,10 @@ fn process_event(shared: &mut Shared, result: notify::Result<Event>, now: Instan
             EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
         );
         if structural && shared.matcher.is_repo_marker(path) {
-            // A repository appeared, vanished or moved: find them again on
-            // the next poll; the run rescans anyway.
+            // A repository may have appeared, vanished or moved: find them
+            // again later (rate-limited, off this thread). Only a real
+            // change of the repository set counts (`Rediscovery::run`).
             shared.matcher.request_rediscovery();
-            shared.debouncer.on_change(now);
             continue;
         }
         match shared.matcher.classify(path, is_dir) {
@@ -264,13 +275,37 @@ fn process_event(shared: &mut Shared, result: notify::Result<Event>, now: Instan
             }
             PathClass::Irrelevant => {
                 if folder_event(&ev.kind, path, is_dir)
-                    && shared.matcher.in_scope(path, is_dir.unwrap_or(true))
+                    && shared.matcher.folder_changed(path, is_dir)
                 {
                     // A moved-in folder can bring `.gitignore` files.
                     shared.matcher.invalidate();
                     shared.debouncer.on_change(now);
                 }
             }
+        }
+    }
+}
+
+/// A rediscovery taken from [`WatchManager::rediscovery_jobs`].
+pub struct PendingRediscovery {
+    shared: Arc<Mutex<Shared>>,
+    job: Rediscovery,
+}
+
+impl PendingRediscovery {
+    /// Finds the repositories without holding any lock, then swaps the
+    /// result in. A changed repository set counts as a change; a failure
+    /// (the target vanished) kills the watch (`sync` restarts it).
+    pub fn run(self, now: Instant) {
+        let result = self.job.run();
+        let mut s = lock(&self.shared);
+        match result {
+            Ok(set) => {
+                if s.matcher.apply(set) {
+                    s.debouncer.on_change(now);
+                }
+            }
+            Err(_) => die(&mut s, now),
         }
     }
 }
@@ -306,6 +341,7 @@ impl WatchManager {
             matcher: TargetMatcher::new(&setting.target_folder, &options)?,
             debouncer: Debouncer::new(wait),
             dead: false,
+            last_rediscovery: None,
         }));
         let cb = Arc::clone(&shared);
         let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
@@ -389,19 +425,19 @@ impl WatchManager {
         let mut due = Vec::new();
         for (id, w) in &self.watches {
             let mut s = lock(&w.shared);
-            // The repository list changed (a `.git` or a folder outside the
-            // repositories came or went): find them again here, off the
-            // OS callback thread. A failure (the target vanished) kills
-            // the watch; `sync` restarts it.
-            if s.matcher.needs_rediscovery() && s.matcher.rediscover().is_err() {
-                die(&mut s, now);
-            }
             // A linked worktree's `info/exclude` is outside the watched
             // folder: no event reports it, so check it here (one stat).
             if s.matcher.reload_if_info_exclude_changed() {
                 s.debouncer.on_change(now);
             }
             if s.debouncer.poll(now) {
+                // The last discovery found no repository: nothing to back
+                // up, so no run (it would fail); a new repository is found
+                // by a rediscovery, which counts a change then.
+                if !s.dead && s.matcher.repo_count() == 0 {
+                    s.debouncer.take_rescan_needed();
+                    continue;
+                }
                 due.push(WatchDue {
                     setting_id: *id,
                     rescan_needed: s.debouncer.take_rescan_needed(),
@@ -421,11 +457,43 @@ impl WatchManager {
             .collect()
     }
 
-    /// Earliest instant at which [`poll`](Self::poll) can return something.
+    /// The rediscoveries due at `now` (requested by events, at most one per
+    /// setting per [`REDISCOVERY_INTERVAL`]). Take them under the lock of
+    /// the manager (cheap), then [`PendingRediscovery::run`] each without it.
+    pub fn rediscovery_jobs(&self, now: Instant) -> Vec<PendingRediscovery> {
+        let mut jobs = Vec::new();
+        for w in self.watches.values() {
+            let mut s = lock(&w.shared);
+            let ready = s
+                .last_rediscovery
+                .is_none_or(|t| now.saturating_duration_since(t) >= REDISCOVERY_INTERVAL);
+            if s.matcher.needs_rediscovery() && ready && !s.dead {
+                s.last_rediscovery = Some(now);
+                jobs.push(PendingRediscovery {
+                    shared: Arc::clone(&w.shared),
+                    job: s.matcher.rediscovery(),
+                });
+            }
+        }
+        jobs
+    }
+
+    /// Earliest instant at which [`poll`](Self::poll) can return something
+    /// or a rediscovery is due.
     pub fn next_deadline(&self) -> Option<Instant> {
         self.watches
             .values()
-            .filter_map(|w| lock(&w.shared).debouncer.deadline())
+            .filter_map(|w| {
+                let s = lock(&w.shared);
+                let rediscover = s.matcher.needs_rediscovery().then(|| {
+                    s.last_rediscovery
+                        .map_or_else(Instant::now, |t| t + REDISCOVERY_INTERVAL)
+                });
+                [s.debouncer.deadline(), rediscover]
+                    .into_iter()
+                    .flatten()
+                    .min()
+            })
             .min()
     }
 

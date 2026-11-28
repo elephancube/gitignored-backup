@@ -169,6 +169,7 @@ fn repo_at(path: &str, root: &Path, entries: &[ScanEntry]) -> RepoScan {
         path: path.into(),
         source_path: root.join(path),
         git_file: false,
+        ignored: false,
         file_count: mine().count() as u64,
         empty_dir_count: 0,
         total_size: mine().map(|e| e.size).sum(),
@@ -2457,4 +2458,103 @@ fn a_legacy_manifest_keeps_working_for_a_repository_target() {
     // Same paths as the 1.0 scan.
     let paths: Vec<&str> = p1.actions.iter().map(|a| a.path.as_str()).collect();
     assert_eq!(paths, ["0.env", "1.env", "2.env", "3.env", "4.env"]);
+}
+
+// ------------------------------------------------- review regressions (11.6)
+
+#[test]
+fn repositories_with_a_common_name_prefix_are_kept_apart() {
+    let fx = Fx::new();
+    let t = multi_target(&["app", "app2"], 3);
+    let m = first_run(&fx, t.path());
+    fs::remove_dir_all(t.path().join("app2")).unwrap();
+    fs::remove_file(t.path().join("app/e00.env")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_eq!(deleted_paths(&p), ["app/e00.env"]);
+    assert_eq!(p.deletion.held_repos[0].path, "app2");
+    assert_eq!(p.deletion.held_repos[0].held, 3);
+}
+
+/// A nested repository whose `.git` is removed (its code vendored into the
+/// outer repository) is not held forever: the outer repository walks the
+/// folder now and owns its records.
+#[test]
+fn a_nested_repository_absorbed_by_its_outer_repository_is_released() {
+    let fx = Fx::new();
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path();
+    fake_repo(root);
+    fs::write(root.join(".gitignore"), "*.env\n").unwrap();
+    write(&root.join("top.env"), "A", T0);
+    let sub = root.join("sub");
+    fake_repo(&sub);
+    fs::write(sub.join(".gitignore"), "*.env\n").unwrap();
+    for i in 0..3 {
+        write(&sub.join(format!("e{i}.env")), "A", T0);
+    }
+    let mut m = first_run(&fx, root);
+    assert_eq!(m.repos(), ["", "sub"]);
+    fs::remove_dir_all(sub.join(".git")).unwrap();
+    let scan = scanner::scan(root, &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert!(
+        p.deletion.held_repos.is_empty(),
+        "{:?}",
+        p.deletion.held_repos
+    );
+    assert_no_deletions(&p);
+    assert_eq!(p.repos, [""]);
+    apply(&fx, &p, &mut m);
+    m.set_repos(p.repos.clone());
+    // A later deletion in that folder is an ordinary one.
+    fs::remove_file(sub.join("e0.env")).unwrap();
+    let scan = scanner::scan(root, &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_eq!(deleted_paths(&p), ["sub/e0.env"]);
+}
+
+/// While the outer repository is held itself, the vanished one is not
+/// absorbed (safe side), and it is recorded only while it owns records no
+/// live repository backs up.
+#[test]
+fn a_vanished_repository_is_recorded_only_while_it_owns_unscanned_records() {
+    let fx = Fx::new();
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path();
+    fake_repo(root);
+    fs::write(root.join(".gitignore"), "*.env\n").unwrap();
+    write(&root.join("top.env"), "A", T0);
+    let sub = root.join("sub");
+    fake_repo(&sub);
+    fs::write(sub.join(".gitignore"), "*.env\n").unwrap();
+    write(&sub.join("e0.env"), "A", T0);
+    let m = first_run(&fx, root);
+    fs::remove_dir_all(sub.join(".git")).unwrap();
+    // A warning in the outer repository: it is held, `sub` stays missing.
+    fs::create_dir_all(root.join("broken/.git")).unwrap();
+    let scan = scanner::scan(root, &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_no_deletions(&p);
+    // `sub/e0.env` is scanned by the outer repository: nothing to keep
+    // `sub` in the list for.
+    assert_eq!(p.repos, [""]);
+}
+
+#[test]
+fn forgetting_a_vanished_repository_releases_its_records() {
+    let fx = Fx::new();
+    let t = multi_target(&["a", "b"], 3);
+    let mut m = first_run(&fx, t.path());
+    fs::remove_dir_all(t.path().join("a")).unwrap();
+    let scan = scanner::scan(t.path(), &hermetic()).unwrap();
+    let p = fx.plan(&scan, Some(&m), &sync());
+    assert_no_deletions(&p);
+    assert_eq!(p.deletion.held_repos[0].path, "a");
+    assert!(m.forget_repo("a"));
+    let p = fx.plan(&scan, Some(&m), &sync());
+    // The normal rules now: 3 of 6 is over 30% but under 10, so they go.
+    assert!(p.deletion.held_repos.is_empty());
+    assert_eq!(deleted_paths(&p), ["a/e00.env", "a/e01.env", "a/e02.env"]);
+    assert_eq!(p.repos, ["b"]);
 }

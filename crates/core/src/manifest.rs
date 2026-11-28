@@ -142,9 +142,10 @@ struct ManifestFile {
     #[serde(default)]
     rebuilt: bool,
     /// Repositories (paths below the target folder) of the last run; absent
-    /// in 1.0 manifests (= only the target folder itself, `""`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    repos: Vec<String>,
+    /// in 1.0 manifests (= only the target folder itself, `""`). An empty
+    /// list (every repository forgotten) is kept as `[]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repos: Option<Vec<String>>,
     entries: Vec<ManifestEntry>,
 }
 
@@ -156,8 +157,8 @@ pub struct Manifest {
     /// NFC stored_name -> path, to keep stored names unique.
     stored: BTreeMap<String, String>,
     rebuilt: bool,
-    /// See [`Manifest::repos`].
-    repos: Vec<String>,
+    /// See [`Manifest::repos`]; `None`: absent (1.0 or rebuilt).
+    repos: Option<Vec<String>>,
 }
 
 impl Manifest {
@@ -167,7 +168,7 @@ impl Manifest {
             entries: BTreeMap::new(),
             stored: BTreeMap::new(),
             rebuilt: false,
-            repos: Vec::new(),
+            repos: None,
         }
     }
 
@@ -178,19 +179,30 @@ impl Manifest {
     /// without the list (1.0, or rebuilt) means the target folder itself:
     /// `[""]`.
     pub fn repos(&self) -> Vec<String> {
-        if self.repos.is_empty() {
-            vec![String::new()]
-        } else {
-            self.repos.clone()
-        }
+        self.repos.clone().unwrap_or_else(|| vec![String::new()])
     }
 
     /// Replaces the repository list (sorted, duplicates removed). An empty
-    /// list is stored as absent (= `[""]`).
+    /// list means no repository is known (not the 1.0 default).
     pub fn set_repos(&mut self, mut repos: Vec<String>) {
         repos.sort();
         repos.dedup();
-        self.repos = repos;
+        self.repos = Some(repos);
+    }
+
+    /// "Forget this repository" (11.6): drops `path` from [`repos`]
+    /// (Self::repos), so its records no longer belong to a vanished
+    /// repository and follow the normal deletion rules. Returns whether it
+    /// was in the list.
+    pub fn forget_repo(&mut self, path: &str) -> bool {
+        let mut repos = self.repos();
+        let before = repos.len();
+        repos.retain(|r| r != path);
+        let changed = repos.len() != before;
+        if changed {
+            self.set_repos(repos);
+        }
+        changed
     }
 
     pub fn backup_id(&self) -> Uuid {
@@ -310,7 +322,9 @@ impl Manifest {
         }
         let mut m = Manifest::new(file.backup_id);
         m.rebuilt = file.rebuilt;
-        m.set_repos(file.repos);
+        if let Some(repos) = file.repos {
+            m.set_repos(repos);
+        }
         for e in file.entries {
             if let Some(prev) = m.insert(e)? {
                 return Err(ManifestError::DuplicatePath(prev.path));
@@ -879,9 +893,22 @@ mod tests {
         assert_eq!(l.repos(), ["", "api", "web/app"]);
         assert_eq!(l.len(), 1);
 
-        // An empty list is stored as absent.
-        l.set_repos(Vec::new());
-        assert_eq!(l.repos(), [""]);
+        // Forgetting keeps an explicit (possibly empty) list.
+        assert!(l.forget_repo("api"));
+        assert!(!l.forget_repo("api"));
+        assert!(l.forget_repo(""));
+        assert!(l.forget_repo("web/app"));
+        assert!(l.repos().is_empty());
+        l.save(dir.path()).unwrap();
+        let text = fs::read_to_string(&p).unwrap();
+        assert!(text.contains("\"repos\": []"), "{text}");
+        assert!(
+            Manifest::load(dir.path(), id)
+                .unwrap()
+                .unwrap()
+                .repos()
+                .is_empty()
+        );
     }
 
     #[test]

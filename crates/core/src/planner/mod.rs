@@ -810,6 +810,39 @@ struct Repos {
     current: HashSet<String>,
 }
 
+/// Whether a repository of the manifest that is not found now is simply
+/// part of a live repository again (11.6): its folder exists and lies in a
+/// repository scanned now without any hold, and that scan walked it as an
+/// ordinary folder (no skip, exclusion or unreadable entry covers it). Its
+/// records then belong to that repository and follow its rules; holding
+/// them as "missing" would keep them forever.
+fn absorbed(scan: &ScanResult, path: &str, reasons: &HashMap<String, Vec<RepoHoldReason>>) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let mut abs = scan.root.clone();
+    abs.extend(path.split('/'));
+    if !abs.is_dir() {
+        return false;
+    }
+    let Some(outer) = scan
+        .repos
+        .iter()
+        .map(|r| nfc(&r.path))
+        .filter(|r| r != path && under(path, r))
+        .max_by_key(String::len)
+    else {
+        return false;
+    };
+    if reasons.get(&outer).is_none_or(|why| !why.is_empty()) {
+        return false;
+    }
+    !scan
+        .skipped
+        .iter()
+        .any(|s| s.is_dir && under(path, &nfc(&s.path)))
+}
+
 /// `path` is `repo` or below it (`""` contains everything).
 fn under(path: &str, repo: &str) -> bool {
     repo.is_empty()
@@ -849,9 +882,10 @@ impl Repos {
         if let Some(m) = manifest {
             for r in m.repos() {
                 let path = nfc(&r);
-                if !current.contains(&path) {
-                    reasons.insert(path, vec![RepoHoldReason::Missing]);
+                if current.contains(&path) || absorbed(scan, &path, &reasons) {
+                    continue;
                 }
+                reasons.insert(path, vec![RepoHoldReason::Missing]);
             }
         }
         let mut known: Vec<String> = reasons.keys().cloned().collect();
@@ -898,12 +932,16 @@ impl Repos {
     }
 
     /// The list to record: the repositories scanned now, plus the vanished
-    /// ones that still own a record.
-    fn to_record(&self, manifest: Option<&Manifest>) -> Vec<String> {
+    /// ones that still own a record that no live repository backs up now.
+    fn to_record(&self, scan: &ScanResult, manifest: Option<&Manifest>) -> Vec<String> {
         let mut out: Vec<String> = self.current.iter().cloned().collect();
         if let Some(m) = manifest {
+            let scanned: HashSet<String> = scan.entries.iter().map(|e| nfc(&e.path)).collect();
             let mut owning: HashSet<&str> = HashSet::new();
             for r in m.iter() {
+                if scanned.contains(&r.path) {
+                    continue;
+                }
                 if let Some(o) = self.owner(&r.path)
                     && !self.current.contains(o)
                 {
@@ -1995,7 +2033,7 @@ pub fn plan(
         notes,
         new_secrets,
         version_generations: options.version_generations.max(1),
-        repos: repos.to_record(manifest),
+        repos: repos.to_record(scan, manifest),
         empty_dirs: a
             .targets
             .iter()

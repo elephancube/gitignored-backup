@@ -7,7 +7,7 @@ import { router } from "./stores/router.svelte";
 import { toast, type ToastAction } from "./stores/toasts.svelte";
 import { dialogs } from "./stores/dialogs.svelte";
 import { t } from "./i18n/index.svelte";
-import { describeError, resultLabel, countsSummary } from "./labels";
+import { describeError, resultLabel, countsSummary, repoPathLabel } from "./labels";
 
 export async function guarded<T>(f: () => Promise<T>): Promise<T | undefined> {
   try {
@@ -36,6 +36,22 @@ export async function takeOver(id: string) {
   const ok = await guarded(() => api.takeOver(id));
   if (ok) toast.success(t("run.takenOver", { name: app.settingName(id) }));
   app.dataVersion++;
+}
+
+/** "Forget this repository" after a confirmation (spec 11.6). */
+export async function forgetRepository(id: string, repoPath: string): Promise<boolean> {
+  const ok = await dialogs.confirm({
+    title: t("forget.title", { repo: repoPathLabel(repoPath) }),
+    body: t("forget.body"),
+    confirmLabel: t("forget.confirm"),
+    danger: true,
+  });
+  if (!ok) return false;
+  const done = await guarded(() => api.forgetRepository(id, repoPath));
+  if (done === undefined) return false;
+  toast.success(t("forget.done", { repo: repoPathLabel(repoPath) }));
+  app.dataVersion++;
+  return true;
 }
 
 export async function startNewBackup(id: string, inPlace: boolean, suggested?: string | null) {

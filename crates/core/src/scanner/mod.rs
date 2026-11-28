@@ -67,7 +67,10 @@ use serde::{Deserialize, Serialize};
 
 pub use matcher::{PathClass, PathMatcher};
 pub use patterns::{DEFAULT_SECRET_PATTERNS, PresetCategory, preset_patterns};
-pub use target_matcher::TargetMatcher;
+pub use target::{
+    CHECK_BUDGET, CHECK_MAX_ENTRIES, Discovered, FoundRepo, discover_repos, enclosing_repository,
+};
+pub use target_matcher::{Rediscovery, RepoSet, TargetMatcher};
 
 /// Name of the metadata folder the app keeps at the destination root.
 /// A folder with this name directly under the source root is never backed up.
@@ -238,6 +241,9 @@ pub struct RepoScan {
     pub source_path: PathBuf,
     /// `.git` is a file (submodule or linked worktree).
     pub git_file: bool,
+    /// A nested repository that the repository holding it ignores.
+    #[serde(default)]
+    pub ignored: bool,
     pub file_count: u64,
     pub empty_dir_count: u64,
     pub total_size: u64,
@@ -340,7 +346,10 @@ pub fn validate_root(root: &Path) -> Result<(), ScanError> {
 /// any folder below it), found the way [`scan`] finds them but without
 /// scanning any repository. Errors: the folder is missing, not a folder, or
 /// an exclusion pattern is invalid.
-pub fn has_repository(root: &Path, options: &ScanOptions) -> Result<bool, ScanError> {
+///
+/// The walk is limited to [`CHECK_BUDGET`] and [`CHECK_MAX_ENTRIES`];
+/// `Ok(None)` means the budget ran out first (not checked yet).
+pub fn has_repository(root: &Path, options: &ScanOptions) -> Result<Option<bool>, ScanError> {
     target::has_repository(root, options)
 }
 

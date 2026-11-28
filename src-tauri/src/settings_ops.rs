@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use gitignored_backup_core::config::{
-    self, AppSettings, BackupSetting, Config, ImportReview, Language, NotificationLevel,
-    RestoreConflict, Severity,
+    self, AppSettings, BackupSetting, Config, ConfigIssue, ImportReview, Language,
+    NotificationLevel, RestoreConflict, Severity,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -76,10 +76,19 @@ fn has_errors(issues: &[IssueDto]) -> bool {
 }
 
 /// Validation on save: the config's checks against the other settings, plus
-/// the Git-root check of the target (a warning when the folder is absent).
-pub fn validate_for_save(config: &Config, s: &BackupSetting) -> Vec<IssueDto> {
+/// `target`, the result of [`BackupSetting::check_target`] (warnings only).
+/// That check walks the target folder (within a budget), so callers run it
+/// *before* taking the config lock and pass it in.
+pub fn validate_for_save(
+    config: &Config,
+    s: &BackupSetting,
+    target: Vec<ConfigIssue>,
+) -> Vec<IssueDto> {
     let mut issues = config.validate_setting(s);
-    issues.extend(s.check_target());
+    issues.extend(target.into_iter().map(|mut i| {
+        i.setting_id = Some(s.id);
+        i
+    }));
     IssueDto::list(&issues)
 }
 
@@ -123,7 +132,8 @@ impl Backend {
 
     /// Validation result for a setting being edited (nothing is saved).
     pub fn validate_setting(&self, s: &BackupSetting) -> ApiResult<Vec<IssueDto>> {
-        self.config.read(|c| validate_for_save(c, s))
+        let target = s.check_target();
+        self.config.read(|c| validate_for_save(c, s, target))
     }
 
     /// A new setting for a target folder and destination (from the folder
@@ -131,11 +141,13 @@ impl Backend {
     /// error (then the unsaved setting and the issues are returned so the
     /// edit screen can fix them and save with `save_setting`).
     pub fn create_setting(&self, target: PathBuf, dest_root: PathBuf) -> ApiResult<SaveResult> {
+        let fresh = BackupSetting::new(target, dest_root);
+        let target_issues = fresh.check_target();
         let r = self.config.update(|c| {
-            let mut s = BackupSetting::new(target, dest_root);
+            let mut s = fresh;
             s.name = unique_name(&s.name, &c.backups);
             s.project_name = unique_project_name(&s.dest_root, &s.project_name, &c.backups);
-            let issues = validate_for_save(c, &s);
+            let issues = validate_for_save(c, &s, target_issues);
             if has_errors(&issues) {
                 return Ok((
                     false,
@@ -168,6 +180,7 @@ impl Backend {
     /// from the UI. Saving without errors marks an imported setting as
     /// reviewed.
     pub fn save_setting(&self, setting: BackupSetting) -> ApiResult<SaveResult> {
+        let target_issues = setting.check_target();
         let r = self.config.update(|c| {
             let mut s = setting;
             match c.backup(s.id) {
@@ -182,7 +195,7 @@ impl Backend {
                     s.encryption_recipient = None;
                 }
             }
-            let issues = validate_for_save(c, &s);
+            let issues = validate_for_save(c, &s, target_issues);
             if has_errors(&issues) {
                 return Ok((
                     false,
@@ -217,12 +230,16 @@ impl Backend {
     /// and project name.
     pub fn duplicate_setting(&self, id: Uuid) -> ApiResult<SaveResult> {
         let suffix = i18n::t(self.lang(), Msg::DuplicateSuffix);
+        let target_issues = self
+            .setting(id)
+            .map(|(s, _)| s.check_target())
+            .unwrap_or_default();
         let r = self.config.update(|c| {
             let src = c
                 .backup(id)
                 .ok_or_else(|| ApiError::not_found(format!("setting {id}")))?;
             let copy = src.duplicate(suffix, &c.backups);
-            let issues = validate_for_save(c, &copy);
+            let issues = validate_for_save(c, &copy, target_issues);
             if has_errors(&issues) {
                 return Ok((
                     false,
@@ -284,7 +301,8 @@ impl Backend {
             }
             s.enabled = enabled;
             if enabled {
-                let issues = validate_for_save(c, &s);
+                // The target check only gives warnings: not needed here.
+                let issues = validate_for_save(c, &s, Vec::new());
                 if has_errors(&issues) {
                     return Err(ApiError::Invalid { issues });
                 }

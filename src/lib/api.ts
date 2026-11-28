@@ -273,6 +273,8 @@ export interface PreviewRepo {
   /** Path below the target folder; "" is the target folder itself. */
   path: string;
   git_file: boolean;
+  /** A nested repository that the repository holding it ignores. */
+  ignored: boolean;
   file_count: number;
   total_size: number;
   secret_count: number;
@@ -321,6 +323,8 @@ export interface Preview {
   warnings: { path: string | null; message: string }[];
   /** Every repository found in the target folder, in path order. */
   repos: PreviewRepo[];
+  /** The target is not a repository but lies inside this one (spec 11.2). */
+  enclosing_repository: Path | null;
   secrets: string[];
   destination: { state: string; message: string | null; suggested_name: string | null };
   /** The destination is inside a cloud sync folder (11.16). */
@@ -370,7 +374,8 @@ export type WorkKind =
   | "take_over"
   | "new_backup"
   | "restore"
-  | "change_passphrase";
+  | "change_passphrase"
+  | "forget_repository";
 
 export interface CurrentWork {
   kind: WorkKind;
@@ -828,6 +833,9 @@ export const confirmationPage = (id: number, list: ListKind, offset: number, lim
 
 /** "Take over on this PC" (confirmed through a prompt). */
 export const takeOver = (id: Uuid) => call<BackupIdentity>("take_over", { id });
+/** "Forget this repository" (spec 11.6); true when it was in the list. */
+export const forgetRepository = (id: Uuid, repoPath: string) =>
+  call<boolean>("forget_repository", { id, repo_path: repoPath });
 /** "Start as a new backup" (new name, or in place when null). */
 export const startNewBackup = (id: Uuid, new_project_name: string | null) =>
   call<BackupSetting>("start_new_backup", { id, new_project_name });

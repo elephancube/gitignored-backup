@@ -151,10 +151,11 @@ use crate::crypto::SecretString;
 use crate::dest::{BackupIdentity, Clock, SystemClock};
 use crate::logger::LogStatus;
 use crate::manifest::{MonotonicClock, StdMonotonicClock};
-use crate::planner::{DeletionHold, OrphanCleanup, Plan, PlanCounts, Trigger, Verdict};
+use crate::planner::{DeletionHold, OrphanCleanup, Plan, PlanCounts, RepoHold, Trigger, Verdict};
 
 pub use extra::{
-    NewBackupError, TakeOverError, clean_up_orphans, run_all, start_new_backup, take_over_setting,
+    ForgetRepoError, NewBackupError, TakeOverError, clean_up_orphans, forget_repository, run_all,
+    start_new_backup, take_over_setting,
 };
 pub use run::run_setting;
 
@@ -610,6 +611,9 @@ pub struct PlanSummary {
     pub bytes_to_write: u64,
     pub deletions: usize,
     pub deletion_holds: Vec<DeletionHold>,
+    /// Repositories whose deletions were held (11.6).
+    #[serde(default)]
+    pub held_repos: Vec<RepoHold>,
     pub verdict: Verdict,
 }
 
@@ -621,6 +625,7 @@ impl PlanSummary {
             bytes_to_write: plan.bytes_to_write,
             deletions: plan.deletion.count,
             deletion_holds: plan.deletion.holds.clone(),
+            held_repos: plan.deletion.held_repos.clone(),
             verdict: plan.verdict.clone(),
         }
     }

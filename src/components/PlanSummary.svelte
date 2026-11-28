@@ -6,7 +6,7 @@
   import Notice from "./Notice.svelte";
   import HeldRepos from "./HeldRepos.svelte";
 
-  let { summary }: { summary: api.PlanSummary } = $props();
+  let { summary, onForget }: { summary: api.PlanSummary; onForget?: (path: string) => void } = $props();
   let c = $derived(summary.counts);
   let reason = $derived(summary.verdict.reason as Record<string, number> & { kind: string } | undefined);
 </script>
@@ -36,7 +36,7 @@
     </ul>
   </Notice>
 {/if}
-<HeldRepos repos={summary.deletion.held_repos ?? []} />
+<HeldRepos repos={summary.deletion.held_repos ?? []} {onForget} />
 {#if summary.deletion.exceeds_threshold}
   <Notice tone="warning" title={t("plan.thresholdTitle")}>
     {t("plan.thresholdBody", {

@@ -44,6 +44,12 @@ pub enum Job {
         setting_id: Uuid,
         reply: Reply<RunOutcome>,
     },
+    /// "Forget this repository" (11.6): `true` when it was in the list.
+    ForgetRepository {
+        setting_id: Uuid,
+        repo_path: String,
+        reply: Reply<bool>,
+    },
     Restore {
         session_id: u64,
         decisions: Decisions,

@@ -1335,3 +1335,28 @@ fn a_target_without_repositories_fails_and_deletes_nothing() {
     let end = last_local_end(&fx, &s);
     assert_eq!(end.status, LogStatus::Failed);
 }
+
+#[test]
+fn forgetting_a_repository_updates_the_manifest_under_the_lock() {
+    let (fx, mut s) = multi_fixture();
+    first_run(&fx, &mut s);
+    fs::remove_dir_all(s.target_folder.join("tools")).unwrap();
+    let rec = Rec::default();
+    let mut e = env(&fx, &rec);
+    assert_eq!(forget_repository(&s, &mut e, "tools"), Ok(true));
+    assert_eq!(forget_repository(&s, &mut e, "tools"), Ok(false));
+    drop(e);
+    assert!(!fx.lock_exists());
+    assert_eq!(manifest_repos(&fx), ["web", "web/packages/api"]);
+    // The next Sync run moves the forgotten repository's files aside.
+    let out = run(&fx, &mut s, Trigger::Manual, &rec);
+    assert_eq!(out.status, LogStatus::Success, "{out:#?}");
+    assert!(!user_files(&fx).contains_key("tools/out/a.bin"));
+    // Refused while another run holds the slot.
+    let _slot = fx.guard.try_enter().unwrap();
+    let mut e = env(&fx, &rec);
+    assert_eq!(
+        forget_repository(&s, &mut e, "web"),
+        Err(ForgetRepoError::PreviousRunActive)
+    );
+}

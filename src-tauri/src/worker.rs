@@ -29,7 +29,8 @@ use std::time::{Duration, Instant};
 
 use gitignored_backup_core::config::BackupSetting;
 use gitignored_backup_core::runner::{
-    NewBackupError, TakeOverError, clean_up_orphans, start_new_backup, take_over_setting,
+    ForgetRepoError, NewBackupError, TakeOverError, clean_up_orphans, forget_repository,
+    start_new_backup, take_over_setting,
 };
 use uuid::Uuid;
 
@@ -179,6 +180,19 @@ fn take_over_error(e: TakeOverError) -> ApiError {
     ApiError::failed(code, e)
 }
 
+fn forget_repo_error(e: ForgetRepoError) -> ApiError {
+    let code = match &e {
+        ForgetRepoError::PreviousRunActive => return ApiError::Busy,
+        ForgetRepoError::NoBackupId => "no_backup_id",
+        ForgetRepoError::NotAvailable(_) => "unreachable",
+        ForgetRepoError::LockBusy(_) => "lock_busy",
+        ForgetRepoError::DestinationChanged(_) => "destination_changed",
+        ForgetRepoError::Manifest(_) => "manifest",
+        ForgetRepoError::Destination(_) => "destination",
+    };
+    ApiError::failed(code, e)
+}
+
 fn new_backup_error(e: NewBackupError) -> ApiError {
     let code = match &e {
         NewBackupError::Cancelled => return ApiError::Cancelled,
@@ -227,6 +241,25 @@ pub fn execute_job(backend: &Backend, job: Job) {
                 backend.config_changed();
                 backend.setting(s.id).map(|(s, _)| s)
             });
+            let _ = reply.send(r);
+        }
+        Job::ForgetRepository {
+            setting_id,
+            repo_path,
+            reply,
+        } => {
+            let r = with_setting(
+                backend,
+                setting_id,
+                WorkKind::ForgetRepository,
+                |s, app, setup| {
+                    backend
+                        .with_env(app, s.id, setup, |env| {
+                            forget_repository(s, env, &repo_path)
+                        })
+                        .map_err(forget_repo_error)
+                },
+            );
             let _ = reply.send(r);
         }
         Job::CleanUp { setting_id, reply } => {

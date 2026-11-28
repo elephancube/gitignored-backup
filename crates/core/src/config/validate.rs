@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::paths::{CASE_INSENSITIVE, Resolved, Within, is_drive_relative};
 use super::types::{AppSettings, BackupSetting, Config, Schedule};
 use crate::dest::validate_project_name;
-use crate::scanner::{ScanError, has_repository, validate_patterns};
+use crate::scanner::{ScanError, enclosing_repository, has_repository, validate_patterns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,6 +82,20 @@ pub enum IssueKind {
     /// folder yet. A run fails until one exists.
     #[error("no Git repositories found yet in the target folder")]
     NoRepositoriesFound,
+    /// Warning only: the folder is too large to look for repositories
+    /// within the save-time budget; the preview and the runs still find
+    /// them.
+    #[error(
+        "the target folder was not checked for Git repositories yet (too large to check quickly)"
+    )]
+    TargetNotChecked,
+    /// Warning only (11.2): the target is not a repository but lies inside
+    /// one (`repo_path`). Only the repositories nested below the target are
+    /// backed up, not the files ignored by the enclosing repository.
+    #[error(
+        "the target folder is inside the Git repository {repo_path}; choose that folder instead"
+    )]
+    TargetInsideRepository { repo_path: String },
 }
 
 impl IssueKind {
@@ -89,6 +103,8 @@ impl IssueKind {
         match self {
             IssueKind::TargetUnavailable { .. }
             | IssueKind::NoRepositoriesFound
+            | IssueKind::TargetNotChecked
+            | IssueKind::TargetInsideRepository { .. }
             | IssueKind::ContainmentUncertain => Severity::Warning,
             _ => Severity::Error,
         }
@@ -278,19 +294,32 @@ impl BackupSetting {
 
     /// Optional, separate check (the folder may be temporarily absent, so the
     /// result is a warning): the target folder exists and holds at least one
-    /// Git repository (itself or a folder below it, 11.2). Invalid patterns
-    /// are reported by [`BackupSetting::validate`].
+    /// Git repository (itself or a folder below it, 11.2), and is not a
+    /// sub-folder of a repository. Invalid patterns are reported by
+    /// [`BackupSetting::validate`]. It walks the folder (within a budget of
+    /// a few seconds), so callers must not hold a lock meanwhile.
     pub fn check_target(&self) -> Vec<ConfigIssue> {
+        let mut out = Vec::new();
+        if let Some(repo) = enclosing_repository(&self.target_folder) {
+            out.push(issue(
+                self,
+                IssueKind::TargetInsideRepository {
+                    repo_path: repo.display().to_string(),
+                },
+            ));
+        }
         match has_repository(&self.target_folder, &self.scan_options()) {
-            Ok(true) | Err(ScanError::InvalidPattern { .. }) => Vec::new(),
-            Ok(false) => vec![issue(self, IssueKind::NoRepositoriesFound)],
-            Err(e) => vec![issue(
+            Ok(Some(true)) | Err(ScanError::InvalidPattern { .. }) => {}
+            Ok(Some(false)) => out.push(issue(self, IssueKind::NoRepositoriesFound)),
+            Ok(None) => out.push(issue(self, IssueKind::TargetNotChecked)),
+            Err(e) => out.push(issue(
                 self,
                 IssueKind::TargetUnavailable {
                     message: e.to_string(),
                 },
-            )],
+            )),
         }
+        out
     }
 }
 

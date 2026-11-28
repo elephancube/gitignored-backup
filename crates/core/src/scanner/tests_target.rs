@@ -308,3 +308,179 @@ fn real_git_repositories_and_worktrees() {
     );
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
+
+#[test]
+fn links_outside_repositories_are_reported_as_skips() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("r"));
+    put(t, "r/.gitignore", "*.env\n");
+    mkdir(t, "plain");
+    if !symlink_or_skip(
+        &t.join("r"),
+        &t.join("plain/link"),
+        true,
+        "links_outside_repositories_are_reported_as_skips",
+    ) {
+        return;
+    }
+    let r = run(t, &base());
+    assert!(
+        r.skipped
+            .iter()
+            .any(|s| s.path == "plain/link" && s.reason == SkipReason::Link),
+        "{:?}",
+        r.skipped
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn junctions_outside_repositories_are_reported_as_skips() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("real"));
+    let ok = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(t.join("junc"))
+        .arg(t.join("real"))
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("SKIP junctions_outside_repositories_are_reported_as_skips");
+        return;
+    }
+    let r = run(t, &base());
+    assert!(
+        r.skipped
+            .iter()
+            .any(|s| s.path == "junc" && s.reason == SkipReason::Link)
+    );
+}
+
+#[test]
+fn secret_patterns_match_target_relative_paths() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("web"));
+    put(t, "web/.gitignore", "*.cfg\n");
+    put(t, "web/conf/a.cfg", "");
+    put(t, "web/a.cfg", "");
+    let mut opts = base();
+    // Anchored at the target folder, like the exclusions.
+    opts.extra_secret_patterns = vec!["/web/conf/*.cfg".into()];
+    let r = run(t, &opts);
+    let secret: Vec<&str> = r
+        .entries
+        .iter()
+        .filter(|e| e.is_secret)
+        .map(|e| e.path.as_str())
+        .collect();
+    assert_eq!(secret, ["web/conf/a.cfg"]);
+}
+
+#[test]
+fn nested_repositories_inside_excluded_folders_are_not_scanned() {
+    let d = repo();
+    let root = d.path();
+    // `dist/` is tracked (not ignored) but matched by the JavaScript preset.
+    put(root, ".gitignore", "*.env\nvendor/\n");
+    fake_repo(&root.join("dist/pkg"));
+    put(root, "dist/pkg/.gitignore", "*.env\n");
+    put(root, "dist/pkg/a.env", "");
+    // Inside an ignored folder, an excluded one.
+    fake_repo(&root.join("vendor/node_modules/x"));
+    put(root, "vendor/node_modules/x/.gitignore", "*.env\n");
+    put(root, "vendor/node_modules/x/b.env", "");
+    fake_repo(&root.join("vendor/keep"));
+    put(root, "vendor/keep/.gitignore", "*.env\n");
+    put(root, "vendor/keep/c.env", "");
+    let mut opts = base();
+    opts.presets.javascript = true;
+    let r = run(root, &opts);
+    assert_eq!(repo_paths(&r), ["", "vendor/keep"]);
+    assert_eq!(files(&r), ["vendor/keep/c.env"]);
+}
+
+#[test]
+fn the_enclosing_repository_of_a_sub_folder_is_found() {
+    let d = tempfile::tempdir().unwrap();
+    let web = d.path().join("web");
+    fake_repo(&web);
+    mkdir(&web, "packages/svc");
+    fake_repo(&web.join("packages/vendored"));
+    assert_eq!(
+        enclosing_repository(&web.join("packages")).as_deref(),
+        Some(web.as_path())
+    );
+    assert_eq!(
+        enclosing_repository(&web.join("packages/svc")).as_deref(),
+        Some(web.as_path())
+    );
+    // A repository itself (also a nested one) is complete: no warning.
+    assert_eq!(enclosing_repository(&web), None);
+    assert_eq!(enclosing_repository(&web.join("packages/vendored")), None);
+    assert_eq!(enclosing_repository(d.path()), None);
+}
+
+#[test]
+fn has_repository_stays_within_its_budget() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    for i in 0..30 {
+        for j in 0..10 {
+            put(t, &format!("d{i}/f{j}.txt"), "");
+        }
+    }
+    assert_eq!(has_repository(t, &base()).unwrap(), Some(false));
+    // Out of entries before the end: not checked.
+    assert_eq!(
+        target::has_repository_within(t, &base(), CHECK_BUDGET, 50).unwrap(),
+        None
+    );
+    assert_eq!(
+        target::has_repository_within(t, &base(), std::time::Duration::ZERO, u64::MAX).unwrap(),
+        None
+    );
+    fake_repo(&t.join("d0/r"));
+    assert_eq!(has_repository(t, &base()).unwrap(), Some(true));
+}
+
+#[test]
+fn discovery_finds_nested_repositories_without_scanning() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("app"));
+    put(t, "app/.gitignore", "vendor/\n");
+    fake_repo(&t.join("app/vendor/lib"));
+    fake_repo(&t.join("app/node_modules/x"));
+    fake_repo(&t.join("tools/cli"));
+    mkdir(t, "notes/old");
+    let mut opts = base();
+    opts.presets = PresetToggles::all(true);
+    let found = discover_repos(t, &opts).unwrap();
+    let paths: Vec<&str> = found.repos.iter().map(|r| r.path.as_str()).collect();
+    // The same set as a scan finds.
+    assert_eq!(paths, ["app", "app/vendor/lib", "tools/cli"]);
+    assert_eq!(repo_paths(&run(t, &opts)), paths);
+    assert_eq!(found.outside_dirs, ["notes", "notes/old", "tools"]);
+    // A repository target.
+    let found = discover_repos(&t.join("app"), &opts).unwrap();
+    let paths: Vec<&str> = found.repos.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(paths, ["", "vendor/lib"]);
+}
+
+#[test]
+fn system_folders_of_a_volume_root_are_known() {
+    for n in [
+        "System Volume Information",
+        "$RECYCLE.BIN",
+        "$Recycle.Bin",
+        ".Trashes",
+    ] {
+        assert!(target::is_system_folder(n), "{n}");
+    }
+    assert!(!target::is_system_folder("dev"));
+}

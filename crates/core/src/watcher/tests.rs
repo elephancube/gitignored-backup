@@ -102,6 +102,7 @@ fn shared(root: &Path) -> Shared {
         matcher: TargetMatcher::new(root, &scan_options()).unwrap(),
         debouncer: Debouncer::new(WAIT),
         dead: false,
+        last_rediscovery: None,
     }
 }
 
@@ -600,35 +601,47 @@ fn events_are_routed_to_the_repository_holding_the_path() {
     assert!(s.debouncer.is_pending());
 }
 
+fn rename_to(path: &Path) -> notify::Result<Event> {
+    ev(
+        EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
+        path,
+    )
+}
+
 #[test]
-fn a_new_or_removed_repository_triggers_rediscovery() {
+fn a_new_or_removed_repository_requests_rediscovery_without_a_change() {
     let d = tempfile::tempdir().unwrap();
     let t = d.path();
     fake_repo(&t.join("a"), "*.env\n");
     let t0 = Instant::now();
     let mut s = shared(t);
     assert_eq!(s.matcher.repo_count(), 1);
-    // `git init` in a new folder.
+    // `git init` in a new folder: only a rediscovery request.
     fake_repo(&t.join("b"), "*.env\n");
     process_event(
         &mut s,
         ev(EventKind::Create(CreateKind::Folder), &t.join("b/.git")),
         t0,
     );
-    assert!(s.debouncer.is_pending());
     assert!(s.matcher.needs_rediscovery());
+    assert!(!s.debouncer.is_pending());
     // Before the rediscovery `b` is outside every repository.
     assert_eq!(
         s.matcher.classify(&t.join("b/x.env"), Some(false)),
         PathClass::Irrelevant
     );
-    s.matcher.rediscover().unwrap();
+    assert!(s.matcher.rediscover().unwrap(), "the set changed");
     assert_eq!(s.matcher.repo_count(), 2);
+    assert!(!s.matcher.needs_rediscovery());
     assert_eq!(
         s.matcher.classify(&t.join("b/x.env"), Some(false)),
         PathClass::Relevant
     );
-    // Routine changes inside a known `.git` do not count.
+    // Rediscovering an unchanged set is not a change.
+    s.matcher.request_rediscovery();
+    assert!(!s.matcher.rediscover().unwrap());
+
+    // Routine changes inside a known `.git` do not count, nor request.
     let mut s = shared(t);
     process_event(
         &mut s,
@@ -639,51 +652,205 @@ fn a_new_or_removed_repository_triggers_rediscovery() {
     process_event(&mut s, create(&t.join("a/.git/HEAD")), t0);
     assert!(!s.debouncer.is_pending());
     assert!(!s.matcher.needs_rediscovery());
+    // A HEAD written in a folder that is not (yet) a valid repository.
+    fs::create_dir_all(t.join("half/.git")).unwrap();
+    fs::write(t.join("half/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    process_event(&mut s, create(&t.join("half/.git/HEAD")), t0);
+    assert!(!s.matcher.needs_rediscovery());
+    // ... and once it is valid.
+    fs::create_dir_all(t.join("half/.git/objects")).unwrap();
+    fs::create_dir_all(t.join("half/.git/refs")).unwrap();
+    process_event(&mut s, create(&t.join("half/.git/HEAD")), t0);
+    assert!(s.matcher.needs_rediscovery());
+
     // A removed repository.
+    let mut s = shared(t);
     fs::remove_dir_all(t.join("a/.git")).unwrap();
     process_event(
         &mut s,
         ev(EventKind::Remove(RemoveKind::Folder), &t.join("a/.git")),
         t0,
     );
-    assert!(s.debouncer.is_pending());
-    s.matcher.rediscover().unwrap();
-    assert_eq!(s.matcher.repo_count(), 1);
-    // A folder moved in outside the repositories may bring repositories.
-    let mut s = shared(t);
-    fs::create_dir_all(t.join("incoming/c")).unwrap();
-    fake_repo(&t.join("incoming/c"), "*.env\n");
-    process_event(
-        &mut s,
-        ev(
-            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
-            &t.join("incoming"),
-        ),
-        t0,
-    );
-    assert!(s.debouncer.is_pending());
     assert!(s.matcher.needs_rediscovery());
+    assert!(s.matcher.rediscover().unwrap());
+    assert_eq!(s.matcher.repo_paths(), ["b", "half"]);
 }
 
 #[test]
-fn poll_rediscovers_repositories() {
+fn git_folders_in_excluded_or_ignored_folders_are_not_markers() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("web"), "*.env\nvendor/\n");
+    let t0 = Instant::now();
+    let mut o = scan_options();
+    o.presets = PresetToggles::all(true);
+    let mut s = Shared {
+        matcher: TargetMatcher::new(t, &o).unwrap(),
+        debouncer: Debouncer::new(WAIT),
+        dead: false,
+        last_rediscovery: None,
+    };
+    for p in [
+        "node_modules/pkg/.git",
+        "web/node_modules/pkg/.git",
+        "web/vendor/clone/.git",
+        ".gitignored-backup/x/.git",
+    ] {
+        fake_repo(join_rel(t, p).parent().unwrap(), "");
+        process_event(
+            &mut s,
+            ev(EventKind::Create(CreateKind::Folder), &join_rel(t, p)),
+            t0,
+        );
+        assert!(!s.matcher.needs_rediscovery(), "{p}");
+    }
+    assert!(!s.debouncer.is_pending());
+    // A tracked folder of `web` is a real candidate.
+    fake_repo(&t.join("web/packages/api"), "");
+    process_event(
+        &mut s,
+        ev(
+            EventKind::Create(CreateKind::Folder),
+            &t.join("web/packages/api/.git"),
+        ),
+        t0,
+    );
+    assert!(s.matcher.needs_rediscovery());
+}
+
+fn join_rel(root: &Path, rel: &str) -> std::path::PathBuf {
+    let mut p = root.to_path_buf();
+    p.extend(rel.split('/'));
+    p
+}
+
+/// A repository built elsewhere and moved in by one rename (no `.git`
+/// event): a multi-repository target and a legacy (repository) target.
+#[test]
+fn a_repository_moved_into_a_repository_is_found() {
+    for legacy in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("dev");
+        let outer = if legacy { t.clone() } else { t.join("web") };
+        fake_repo(&outer, "*.env\n");
+        fs::create_dir_all(outer.join("packages")).unwrap();
+        let t0 = Instant::now();
+        let mut s = shared(&t);
+        let before = s.matcher.repo_count();
+        let elsewhere = d.path().join("elsewhere/api");
+        fake_repo(&elsewhere, "*.local\n");
+        let to = outer.join("packages/api");
+        fs::rename(&elsewhere, &to).unwrap();
+        process_event(&mut s, rename_to(&to), t0);
+        assert!(s.matcher.needs_rediscovery(), "legacy={legacy}");
+        assert!(s.matcher.rediscover().unwrap());
+        assert_eq!(s.matcher.repo_count(), before + 1);
+        fs::write(to.join("x.local"), "L").unwrap();
+        assert_eq!(
+            s.matcher.classify(&to.join("x.local"), Some(false)),
+            PathClass::Relevant,
+            "legacy={legacy}"
+        );
+        // A folder that brings a repository further down.
+        let bundle = d.path().join("elsewhere/bundle");
+        fake_repo(&bundle.join("inner/lib"), "*.local\n");
+        let to = outer.join("packages/bundle");
+        fs::rename(&bundle, &to).unwrap();
+        let mut s = shared(&t);
+        s.matcher.request_rediscovery();
+        s.matcher.rediscover().unwrap();
+        // (already found by the fresh discovery; now a new move)
+        let again = d.path().join("elsewhere/b2");
+        fake_repo(&again.join("x/lib"), "*.local\n");
+        let to2 = outer.join("packages/b2");
+        fs::rename(&again, &to2).unwrap();
+        process_event(&mut s, rename_to(&to2), t0);
+        assert!(s.matcher.needs_rediscovery(), "legacy={legacy}");
+        let _ = to;
+    }
+}
+
+#[test]
+fn unknown_kind_removals_outside_repositories_need_a_known_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    fake_repo(&t.join("r"), "*.env\n");
+    fs::create_dir_all(t.join("group/sub")).unwrap();
+    let t0 = Instant::now();
+    let mut s = shared(t);
+    // A removed path of unknown kind that was never a folder we saw.
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Any), &t.join("README")),
+        t0,
+    );
+    assert!(!s.matcher.needs_rediscovery());
+    // A known folder outside the repositories vanished.
+    fs::remove_dir_all(t.join("group")).unwrap();
+    process_event(
+        &mut s,
+        ev(EventKind::Remove(RemoveKind::Any), &t.join("group")),
+        t0,
+    );
+    assert!(s.matcher.needs_rediscovery());
+    assert!(!s.debouncer.is_pending());
+}
+
+#[test]
+fn rediscovery_runs_outside_the_locks_rate_limited() {
     let d = tempfile::tempdir().unwrap();
     let t = d.path();
     let mut m = WatchManager::new();
     let s = setting(t);
     assert!(m.sync(std::slice::from_ref(&s)).is_empty());
-    fake_repo(&t.join("r"), "*.env\n");
-    {
+    let t0 = Instant::now();
+    let mark = |m: &WatchManager, p: &Path| {
         let w = m.watches.get(&s.id).unwrap();
         process_event(
             &mut lock(&w.shared),
-            ev(EventKind::Create(CreateKind::Folder), &t.join("r/.git")),
-            Instant::now(),
+            ev(EventKind::Create(CreateKind::Folder), p),
+            t0,
         );
+    };
+    fake_repo(&t.join("r"), "*.env\n");
+    mark(&m, &t.join("r/.git"));
+    // Polling alone never rediscovers.
+    assert!(m.poll(t0).is_empty());
+    assert!(m.next_deadline().is_some());
+    let jobs = m.rediscovery_jobs(t0);
+    assert_eq!(jobs.len(), 1);
+    for j in jobs {
+        j.run(t0);
     }
-    m.poll(Instant::now());
-    let w = m.watches.get(&s.id).unwrap();
-    let sh = lock(&w.shared);
-    assert_eq!(sh.matcher.repo_count(), 1);
-    assert!(!sh.matcher.needs_rediscovery());
+    {
+        let w = m.watches.get(&s.id).unwrap();
+        let sh = lock(&w.shared);
+        assert_eq!(sh.matcher.repo_count(), 1);
+        assert!(sh.debouncer.is_pending(), "the set changed");
+    }
+    // A second request within 30 s waits (coalesced), then runs.
+    fake_repo(&t.join("q"), "*.env\n");
+    mark(&m, &t.join("q/.git"));
+    mark(&m, &t.join("q/.git"));
+    assert!(m.rediscovery_jobs(t0 + Duration::from_secs(10)).is_empty());
+    let jobs = m.rediscovery_jobs(t0 + REDISCOVERY_INTERVAL);
+    assert_eq!(jobs.len(), 1);
+    for j in jobs {
+        j.run(t0 + REDISCOVERY_INTERVAL);
+    }
+    assert!(m.rediscovery_jobs(t0 + REDISCOVERY_INTERVAL * 3).is_empty());
+}
+
+#[test]
+fn a_target_without_repositories_starts_no_watch_runs() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path();
+    let mut m = WatchManager::new();
+    let s = setting(t);
+    assert!(m.sync(std::slice::from_ref(&s)).is_empty());
+    m.retrigger(s.id, Instant::now());
+    assert!(
+        m.poll(Instant::now() + Duration::from_secs(100_000))
+            .is_empty()
+    );
 }

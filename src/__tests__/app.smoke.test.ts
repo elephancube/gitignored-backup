@@ -97,6 +97,7 @@ function handler(cmd: string, args: unknown): unknown {
       return [
         { severity: "warning", text: "uncertain", setting_id: ID, kind: "containment_uncertain" },
         { severity: "warning", text: "no repos", setting_id: ID, kind: "no_repositories_found" },
+        { severity: "warning", text: "inside", setting_id: ID, kind: "target_inside_repository", repo_path: "C:/src" },
       ];
     case "get_status":
       return { paused: false, pause: null, not_before: null, current: null, queued: 0, watching: [], watch_errors: [], pending_confirmation: null, language: "en", warnings: ["no OS keychain"] };
@@ -138,9 +139,10 @@ function handler(cmd: string, args: unknown): unknown {
         scan: { file_count: 3, empty_dir_count: 0, total_size: 30, secret_count: 1, skipped_count: 1, nested_repo_count: 0 },
         gitignore_found: true, gitignore_count: 1, global_excludes_file: null, warnings: [],
         repos: [
-          { path: "", git_file: false, file_count: 2, total_size: 20, secret_count: 1, gitignore_found: true, warning_count: 0, error: null },
-          { path: "web/api", git_file: true, file_count: 1, total_size: 10, secret_count: 0, gitignore_found: false, warning_count: 1, error: null },
+          { path: "", git_file: false, ignored: false, file_count: 2, total_size: 20, secret_count: 1, gitignore_found: true, warning_count: 0, error: null },
+          { path: "web/api", git_file: true, ignored: true, file_count: 1, total_size: 10, secret_count: 0, gitignore_found: false, warning_count: 1, error: null },
         ],
+        enclosing_repository: "C:/src",
         secrets: [".env"], destination: { state: "ok", message: null, suggested_name: null }, destination_cloud: "google_drive",
         plan: summary, notes: ["case_sensitivity_assumed"],
         entries: { list: "entries", offset: 0, total: 3, rows: [
@@ -190,6 +192,7 @@ function handler(cmd: string, args: unknown): unknown {
     case "answer_confirmation":
       return null;
     case "run_now":
+    case "forget_repository":
       return true;
     case "confirmation_page":
       if ((args as { list: string }).list === "deletions") {
@@ -287,6 +290,8 @@ describe("UI smoke test", () => {
     expect(text).toContain("A folder containing one or more Git repositories");
     expect(text).toContain("No Git repositories were found in this folder yet");
     expect(text).not.toContain("root of a Git repository");
+    // A target inside a repository is pointed out prominently.
+    expect(text).toContain("This folder is inside the Git repository C:/src");
   });
 
   it("shows the preview with the cloud warning and the tree", async () => {
@@ -311,6 +316,17 @@ describe("UI smoke test", () => {
     expect(text).toContain("The files of these repositories are kept");
     expect(text).toContain("tools/old");
     expect(text).toContain("the repository is no longer found");
+    expect(text).toContain("ignored by the outer repository");
+    expect(text).toContain("This folder is inside a Git repository");
+    // "Forget this repository" asks first, then calls the backend.
+    byText("button", "Forget this repository").click();
+    await settle();
+    const dlg = document.querySelector("dialog[open]") as HTMLDialogElement;
+    expect(dlg.textContent).toContain("follow the normal deletion rules");
+    byText("dialog[open] button", "Forget the repository").click();
+    await settle();
+    const call = calls.filter((c) => c.cmd === "forget_repository").pop();
+    expect(call?.args).toEqual({ id: ID, repo_path: "tools/old" });
   });
 
   it("shows history and a run log", async () => {

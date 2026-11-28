@@ -7,7 +7,7 @@
   import { router } from "../lib/stores/router.svelte";
   import { t, tn, tCode, num, bytes } from "../lib/i18n/index.svelte";
   import { describeError, skipReasonLabel, destStateLabel, cloudLabel, repoPathLabel } from "../lib/labels";
-  import { runNow } from "../lib/actions";
+  import { runNow, forgetRepository } from "../lib/actions";
   import { buildTree, visibleRows, type TreeNode } from "../lib/tree";
   import Notice from "../components/Notice.svelte";
   import Icon from "../components/Icon.svelte";
@@ -126,6 +126,11 @@
         <div><dt>{t("preview.skipped")}</dt><dd>{num(sc.skipped_count)}</dd></div>
         <div><dt>{t("preview.gitignores")}</dt><dd>{num(preview.gitignore_count)}</dd></div>
       </dl>
+      {#if preview.enclosing_repository}
+        <Notice tone="warning" title={t("preview.insideRepoTitle")}>
+          {t("preview.insideRepoBody", { repo: preview.enclosing_repository })}
+        </Notice>
+      {/if}
       {#if !preview.repos.length}
         <Notice tone="warning">{t("preview.noRepos")}</Notice>
       {:else if !preview.gitignore_found}
@@ -164,6 +169,7 @@
                     {#if !r.gitignore_found}<span class="muted">{t("preview.repoNoGitignore")}</span>{/if}
                     {#if r.secret_count}<span class="secret-tag"><Icon name="secret" size={12} /> {num(r.secret_count)}</span>{/if}
                     {#if r.git_file}<span class="muted">{t("preview.repoGitFile")}</span>{/if}
+                    {#if r.ignored}<span class="muted">{t("preview.repoIgnored")}</span>{/if}
                   {/if}
                 </td>
               </tr>
@@ -205,7 +211,10 @@
     {#if preview.plan}
       <section class="card">
         <h2>{t("preview.planTitle")}</h2>
-        <PlanSummary summary={preview.plan} />
+        <PlanSummary
+          summary={preview.plan}
+          onForget={setting?.backup_id ? (p) => void forgetRepository(id, p).then((ok) => { if (ok) void scan(); }) : undefined}
+        />
         <PlanRows
           actions={preview.actions as api.Page<api.PlanAction>}
           items={preview.items as api.Page<api.PlanItem>}

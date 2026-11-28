@@ -503,6 +503,12 @@ impl Backend {
     /// Settings whose watch quiet period has passed (nothing while paused or
     /// before `not_before`: the pending change stays).
     pub fn poll_watch(&self) -> Vec<Uuid> {
+        // Repository rediscoveries asked for by watch events (11.11): taken
+        // under the watcher lock, run without it.
+        let jobs = lock(&self.watch).rediscovery_jobs(Instant::now());
+        for job in jobs {
+            job.run(Instant::now());
+        }
         let now = self.now();
         if self.guard.is_busy()
             || self.quitting.load(Ordering::SeqCst)
@@ -763,22 +769,29 @@ impl Backend {
     }
 
     /// Whether to show the OS notification for `outcome`: the level rule,
-    /// and identical skips (same setting, same reason) at most once per
-    /// [`SKIP_NOTIFY_INTERVAL`].
+    /// and identical skips, and identical failures of unattended runs (same
+    /// setting, same reason; e.g. a target with no repository on every
+    /// schedule), at most once per [`SKIP_NOTIFY_INTERVAL`].
     fn should_notify(&self, app: &AppSettings, outcome: &RunOutcome) -> bool {
         if !outcome.should_notify(app.notification) {
             return false;
         }
-        if outcome.status != LogStatus::Skipped {
+        let repeated_failure = outcome.status == LogStatus::Failed
+            && outcome.trigger != gitignored_backup_core::planner::Trigger::Manual;
+        if outcome.status != LogStatus::Skipped && !repeated_failure {
             return true;
         }
         let key = (
             outcome.setting_id,
-            outcome
-                .reason
-                .as_ref()
-                .map(|r| r.code().to_string())
-                .unwrap_or_default(),
+            format!(
+                "{:?}:{}",
+                outcome.status,
+                outcome
+                    .reason
+                    .as_ref()
+                    .map(|r| r.code().to_string())
+                    .unwrap_or_default()
+            ),
         );
         let now = self.now();
         let mut seen = lock(&self.skip_notified);

@@ -103,6 +103,8 @@
     empty_target_folder: "target",
     target_unavailable: "target",
     no_repositories_found: "target",
+    target_not_checked: "target",
+    target_inside_repository: "target",
     target_inside_dest: "target",
     target_inside_other_destination: "target",
     empty_dest_root: "dest",
@@ -298,6 +300,11 @@
             <button type="button" onclick={() => void pick("target")}><Icon name="folder" size={14} /> {t("edit.choose")}</button>
           </div>
           <span class="hint" id="f-target-hint">{t("edit.targetHint")}</span>
+          {#each issues.filter((i) => i.kind === "target_inside_repository") as i, k (k)}
+            <Notice tone="warning" title={t("preview.insideRepoTitle")}>
+              {t("preview.insideRepoBody", { repo: String(i.repo_path ?? "") })}
+            </Notice>
+          {/each}
           {@render issuesFor("target")}
         </div>
         <div class="field">
