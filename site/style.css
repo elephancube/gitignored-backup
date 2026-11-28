@@ -277,26 +277,26 @@ p {
 
 .hero {
   padding: 0 0 2.5rem;
-  background: linear-gradient(180deg, var(--bg-soft), var(--bg));
+  background: linear-gradient(180deg, var(--bg-soft), var(--bg) 60%);
 }
 
 .hero-banner {
   --hero-text: #ffffff;
   --hero-muted: #c9d6f2;
-  --hero-accent: #8fb4ff;
   color: var(--hero-text);
   background:
     radial-gradient(60rem 30rem at 85% -10%, rgb(80 130 255 / 0.45), transparent 60%),
     radial-gradient(40rem 25rem at -10% 110%, rgb(0 180 200 / 0.25), transparent 60%),
     linear-gradient(160deg, #0b1630 0%, #13285a 55%, #1d3f8f 100%);
-  padding: clamp(4rem, 3rem + 6vw, 8rem) 0 clamp(4rem, 3rem + 5vw, 7rem);
-  text-align: center;
+  padding: clamp(3rem, 2rem + 4vw, 5.5rem) 0;
+  overflow: hidden;
 }
 
-.hero-banner .wrap {
-  display: flex;
-  flex-direction: column;
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   align-items: center;
+  gap: clamp(1.5rem, 1rem + 2vw, 3rem);
 }
 
 .hero-banner code {
@@ -304,82 +304,75 @@ p {
   color: inherit;
 }
 
-.eyebrow {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 0.95rem;
-  color: var(--hero-accent);
-  margin-bottom: 1.5rem;
-}
-
 .pitch {
   color: var(--hero-muted);
-  font-size: clamp(1rem, 0.9rem + 0.45vw, 1.25rem);
+  font-size: clamp(1rem, 0.92rem + 0.35vw, 1.2rem);
   line-height: 1.9;
-  max-width: 48rem;
-  margin: 0 0 2rem;
+  margin: 0 0 1.75rem;
 }
 
 .question {
-  font-size: clamp(1.6rem, 1rem + 2.8vw, 3.4rem);
+  font-size: clamp(1.6rem, 1rem + 2.2vw, 3rem);
   font-weight: 800;
   line-height: 1.45;
   letter-spacing: -0.01em;
-  max-width: 62rem;
-  margin: 0 0 2.25rem;
-  text-wrap: balance;
+  margin: 0;
+}
+
+.question code {
+  font-size: 0.85em;
+  padding: 0.05em 0.3em;
+  border-radius: 8px;
+}
+
+.hero-art img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 799px) {
+  .hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .hero-art {
+    max-width: 26rem;
+    margin: 0 auto;
+  }
+}
+
+.hero-intro {
+  padding-top: clamp(2.5rem, 2rem + 2vw, 4rem);
 }
 
 .hero h1 {
-  font-size: clamp(1.5rem, 1rem + 2vw, 2.6rem);
-  letter-spacing: -0.01em;
-  color: var(--hero-accent);
-  margin: 0 0 1rem;
-  text-wrap: balance;
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
+  letter-spacing: -0.02em;
+  margin-bottom: 0.35em;
+}
+
+.eyebrow {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  margin-bottom: 0.75rem;
 }
 
 .lead {
-  font-size: clamp(1.05rem, 0.95rem + 0.45vw, 1.25rem);
-  line-height: 1.85;
-  color: var(--hero-muted);
+  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.3rem);
+  color: var(--text-muted);
   max-width: 46rem;
 }
 
-.hero-banner .actions {
+/* Keep Japanese phrases together in the large hero text. */
+.hero :is(.pitch, .question, h1) {
+  word-break: auto-phrase;
+}
+
+.actions {
   justify-content: center;
   margin-top: 2rem;
-}
-
-.hero-banner .button {
-  min-height: 3.25rem;
-  padding: 0.7rem 1.6rem;
-  font-size: 1.05rem;
-}
-
-.hero-banner .button-primary {
-  background: #ffffff;
-  color: #13285a;
-}
-
-.hero-banner .button-primary:hover {
-  background: #e3ebff;
-  color: #0b1630;
-}
-
-.hero-banner .button-secondary {
-  background: transparent;
-  color: #ffffff;
-  border-color: rgb(255 255 255 / 0.5);
-}
-
-.hero-banner .button-secondary:hover {
-  border-color: #ffffff;
-  color: #ffffff;
-  background: rgb(255 255 255 / 0.08);
-}
-
-.hero-banner .meta {
-  color: var(--hero-muted);
 }
 
 .actions {
@@ -441,8 +434,7 @@ p {
 }
 
 .hero-shot {
-  margin: -2.5rem 0 0;
-  position: relative;
+  margin: 2.5rem 0 0;
 }
 
 .shot {
@@ -750,13 +742,3 @@ p {
   margin: 0 0 0.4rem;
 }
 
-/* Keep Japanese phrases together in the big hero text. */
-.hero-banner :is(.pitch, .question, h1, .lead) {
-  word-break: auto-phrase;
-}
-
-.question code {
-  font-size: 0.85em;
-  padding: 0.05em 0.3em;
-  border-radius: 8px;
-}

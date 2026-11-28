@@ -53,10 +53,18 @@
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-banner">
-      <div class="wrap">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="pitch">GitHub is the de facto standard for source control. With AI-driven attacks on the rise, a <code>.gitignore</code> that keeps secrets out of your repository matters, even for private repositories.</p>
+            <p class="question">But are the files you <code>.gitignore</code> backed up?<br>If your PC would not boot tomorrow, could you recover right away?</p>
+          </div>
+          <div class="hero-art">
+            <img src="images/hero-despair.webp" width="1000" height="1000" alt="Illustration of a person holding their head in despair in front of a computer that will not start">
+          </div>
+        </div>
+      </div>
+      <div class="wrap hero-intro">
         <p class="eyebrow">$ git status --ignored</p>
-        <p class="pitch">GitHub is the de facto standard for source control. With AI-driven attacks on the rise, a <code>.gitignore</code> that keeps secrets out of your repository matters, even for private repositories.</p>
-        <p class="question">But are the files you <code>.gitignore</code> backed up?<br>If your PC would not boot tomorrow, could you recover right away?</p>
         <h1 id="hero-title">Back up the files Git ignores</h1>
         <p class="lead">gitignored-backup backs up the files your <code>.gitignore</code> lists, such as <code>.env</code> files, local configs and asset data, keeping the folder structure. Save them automatically to encrypted cloud storage such as Google Drive or Dropbox, or to a NAS on your local network. An offline desktop app for Windows and macOS.</p>
         <div class="actions">
@@ -70,9 +78,6 @@
           </a>
         </div>
         <p class="meta">Free and open source (MIT) · Windows 11 and macOS · No network access</p>
-      </div>
-      </div>
-      <div class="wrap">
         <figure class="hero-shot">
           <img class="shot" src="images/dashboard.en.png" width="1100" height="720" alt="The gitignored-backup dashboard, showing the state of every backup setting and the daily changes.">
         </figure>

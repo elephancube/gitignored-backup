@@ -53,10 +53,18 @@
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-banner">
-      <div class="wrap">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="pitch">開発のソース管理は、いまや GitHub がデファクトスタンダード。AI を使った攻撃も増えるなか、Private リポジトリであっても、機密情報を外に出さない <code>.gitignore</code> の設定は欠かせません。</p>
+            <p class="question">その <code>.gitignore</code> したファイル、バックアップしていますか？<br>明日、手元の PC が起動しなくなったら、すぐに復旧できますか？</p>
+          </div>
+          <div class="hero-art">
+            <img src="../images/hero-despair.webp" width="1000" height="1000" alt="PC が起動しなくなり、頭を抱えている人のイラスト">
+          </div>
+        </div>
+      </div>
+      <div class="wrap hero-intro">
         <p class="eyebrow" lang="en">$ git status --ignored</p>
-        <p class="pitch">開発のソース管理は、いまや GitHub がデファクトスタンダード。AI を使った攻撃も増えるなか、Private リポジトリであっても、機密情報を外に出さない <code>.gitignore</code> の設定は欠かせません。</p>
-        <p class="question">その <code>.gitignore</code> したファイル、バックアップしていますか？<br>明日、手元の PC が起動しなくなったら、すぐに復旧できますか？</p>
         <h1 id="hero-title">Git が無視するファイルを、バックアップ。</h1>
         <p class="lead">gitignored-backup は、<code>.gitignore</code> に指定されたファイル（<code>.env</code>、ローカル設定、アセットデータなど）をバックアップするツールです。フォルダー構成を保ったまま、Google Drive や Dropbox などの暗号化されたクラウドストレージや、ローカル環境の NAS へ、自動でバックアップを保存しましょう。Windows / macOS 向けのオフラインデスクトップアプリです。</p>
         <div class="actions">
@@ -70,9 +78,6 @@
           </a>
         </div>
         <p class="meta">無料・オープンソース（MIT）・Windows 11 / macOS 対応・通信なし</p>
-      </div>
-      </div>
-      <div class="wrap">
         <figure class="hero-shot">
           <img class="shot" src="../images/dashboard.ja.png" width="1100" height="720" alt="gitignored-backup のダッシュボード。すべてのバックアップ設定の状態と、日ごとの変化が表示されている。">
         </figure>
