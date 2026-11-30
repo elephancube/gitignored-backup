@@ -66,7 +66,7 @@
       <div class="wrap hero-intro">
         <p class="eyebrow">$ git status --ignored</p>
         <h1 id="hero-title">Back up the files Git ignores</h1>
-        <p class="lead">gitignored-backup backs up the files your <code>.gitignore</code> lists, such as <code>.env</code> files, local configs and asset data, keeping the folder structure. Save them automatically to encrypted cloud storage such as Google Drive or Dropbox, or to a NAS on your local network. An offline desktop app for Windows and macOS.</p>
+        <p class="lead"><span class="nowrap">gitignored-backup</span> backs up the files your <code>.gitignore</code> lists, such as <code>.env</code> files, local configs and asset data, keeping the folder structure. Save them automatically to encrypted cloud storage such as Google Drive or Dropbox, or to a NAS on your local network. An offline desktop app for Windows and macOS.</p>
         <div class="actions">
           <a class="button button-primary" href="https://github.com/elephancube/gitignored-backup/releases/latest">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
@@ -99,7 +99,7 @@
           <p class="legend"><span class="swatch" aria-hidden="true"></span>Ignored by Git: not in the repository, not on your other machine.</p>
         </div>
         <div>
-          <h2>gitignored-backup copies exactly those files</h2>
+          <h2><span class="nowrap">gitignored-backup</span> copies exactly those files</h2>
           <p>It finds the files ignored by Git (the "ignored files") and copies them, with their folder structure, to a folder you choose.</p>
           <ul class="checklist">
             <li>A Google Drive or Dropbox sync folder, a NAS, or an external disk.</li>
@@ -202,8 +202,8 @@
           <section class="card" aria-labelledby="dl-windows">
             <h3 id="dl-windows">Windows 11</h3>
             <ul class="files">
-              <li><code>gitignored-backup_&lt;version&gt;_x64-setup.exe</code> (installer)</li>
-              <li><code>gitignored-backup_&lt;version&gt;_x64_en-US.msi</code> (MSI package)</li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;version&gt;_</span><wbr><span class="nowrap">x64-setup.exe</span></code> <span class="nowrap">(installer)</span></li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;version&gt;_</span><wbr><span class="nowrap">x64_</span><wbr><span class="nowrap">en-US.msi</span></code> <span class="nowrap">(MSI package)</span></li>
             </ul>
             <p><strong>Opening the unsigned build (SmartScreen)</strong></p>
             <p>When "Windows protected your PC" appears, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
@@ -211,12 +211,12 @@
           <section class="card" aria-labelledby="dl-macos">
             <h3 id="dl-macos">macOS</h3>
             <ul class="files">
-              <li><code>gitignored-backup_&lt;version&gt;_universal.dmg</code> (Apple Silicon and Intel)</li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;version&gt;_</span><wbr><span class="nowrap">universal.dmg</span></code> <span class="nowrap">(Apple Silicon and Intel)</span></li>
             </ul>
             <p><strong>Opening the unsigned build (Gatekeeper)</strong></p>
             <ol>
               <li>Move the app to <code>Applications</code> and open it once. macOS refuses to open it.</li>
-              <li>Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll to the Security section, and click <strong>Open Anyway</strong> for gitignored-backup. Confirm with your password. (On older macOS versions you can instead right-click the app and choose <strong>Open</strong>.)</li>
+              <li>Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll to the Security section, and click <strong>Open Anyway</strong> for <span class="nowrap">gitignored-backup</span>. Confirm with your password. (On older macOS versions you can instead right-click the app and choose <strong>Open</strong>.)</li>
               <li>Advanced: remove the quarantine flag from a terminal.
                 <pre><code>xattr -dr com.apple.quarantine /Applications/gitignored-backup.app</code></pre>
               </li>
@@ -237,8 +237,8 @@
     <section class="section" id="no-network" aria-labelledby="no-network-title">
       <div class="wrap two-col">
         <div>
-          <h2 id="no-network-title">No network access. Check it yourself.</h2>
-          <p>gitignored-backup makes no network connections: no telemetry, no update checks, no calls to external APIs. You do not have to take our word for it.</p>
+          <h2 id="no-network-title"><span class="nowrap">No network access.</span> <span class="nowrap">Check it yourself.</span></h2>
+          <p><span class="nowrap">gitignored-backup</span> makes no network connections: no telemetry, no update checks, no calls to external APIs. You do not have to take our word for it.</p>
           <ul class="checklist">
             <li>The app has no HTTP client. HTTP and WebSocket crates are banned in <code>deny.toml</code>, and <code>cargo deny check</code> runs in CI, so adding one fails the build.</li>
             <li>The Tauri <code>http</code>, <code>updater</code>, <code>shell</code> and <code>opener</code> plugins are not used.</li>
@@ -280,7 +280,7 @@
         </details>
         <details>
           <summary>How is it different from <code>backup-gitignored</code>?</summary>
-          <p><code>backup-gitignored</code> is a small one-shot command-line tool that zips your ignored files. gitignored-backup is a resident GUI app with schedules, file watching, a Sync mode with safe deletion, versions, optional encryption, restore and a dashboard. If a one-off zip is all you need, a one-shot CLI is simpler.</p>
+          <p><code>backup-gitignored</code> is a small one-shot command-line tool that zips your ignored files. <span class="nowrap">gitignored-backup</span> is a resident GUI app with schedules, file watching, a Sync mode with safe deletion, versions, optional encryption, restore and a dashboard. If a one-off zip is all you need, a one-shot CLI is simpler.</p>
         </details>
         <details>
           <summary>How do I update?</summary>
@@ -305,7 +305,7 @@
         <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/docs/spec.md">Specification</a></li>
         <li><a href="ja/" hreflang="ja" lang="ja">日本語</a></li>
       </ul>
-      <p>gitignored-backup is released under the <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT License</a>.</p>
+      <p><span class="nowrap">gitignored-backup</span> is released under the <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT License</a>.</p>
       <p>© 2026 elephancube</p>
     </div>
   </footer>

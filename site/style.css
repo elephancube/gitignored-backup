@@ -109,7 +109,22 @@ code {
   background: var(--code-bg);
   border-radius: 4px;
   padding: 0.1em 0.35em;
-  overflow-wrap: anywhere;
+  /* Never split a short command or name such as `lsof -i` across lines. */
+  white-space: nowrap;
+}
+
+/* Long file names may wrap (narrow screens). */
+code.long {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+pre code {
+  white-space: inherit;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 pre {
@@ -155,6 +170,17 @@ h3 {
 
 p {
   margin: 0 0 1em;
+}
+
+/* English: avoid a lone word on the last line. Japanese body text wraps
+   per character so lines fill the column; only headings keep phrases
+   together (auto-phrase leaves ragged lines in narrow columns). */
+:lang(en) :is(p, li, dd, summary, figcaption) {
+  text-wrap: pretty;
+}
+
+:lang(ja) :is(h1, h2, h3, summary) {
+  word-break: auto-phrase;
 }
 
 .wrap {
@@ -370,7 +396,6 @@ p {
 .lead {
   font-size: clamp(1.125rem, 1rem + 0.5vw, 1.3rem);
   color: var(--text-muted);
-  max-width: 46rem;
 }
 
 /* Keep Japanese phrases together in the large hero text. */
@@ -467,7 +492,6 @@ p {
 
 .section-intro {
   color: var(--text-muted);
-  max-width: 46rem;
   margin-bottom: 2rem;
 }
 
@@ -701,10 +725,6 @@ p {
 }
 
 /* FAQ */
-
-.faq {
-  max-width: 50rem;
-}
 
 .faq details {
   border-bottom: 1px solid var(--border);

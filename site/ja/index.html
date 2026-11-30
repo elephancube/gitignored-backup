@@ -66,7 +66,7 @@
       <div class="wrap hero-intro">
         <p class="eyebrow" lang="en">$ git status --ignored</p>
         <h1 id="hero-title">Git が無視するファイルを、バックアップ。</h1>
-        <p class="lead">gitignored-backup は、<code>.gitignore</code> に指定されたファイル（<code>.env</code>、ローカル設定、アセットデータなど）をバックアップするツールです。フォルダー構成を保ったまま、Google Drive や Dropbox などの暗号化されたクラウドストレージや、ローカル環境の NAS へ、自動でバックアップを保存しましょう。Windows / macOS 向けのオフラインデスクトップアプリです。</p>
+        <p class="lead"><span class="nowrap">gitignored-backup</span> は、<code>.gitignore</code> に指定されたファイル（<code>.env</code>、ローカル設定、アセットデータなど）をバックアップするツールです。フォルダー構成を保ったまま、Google Drive や Dropbox などの暗号化されたクラウドストレージや、ローカル環境の NAS へ、自動でバックアップを保存しましょう。Windows / macOS 向けのオフラインデスクトップアプリです。</p>
         <div class="actions">
           <a class="button button-primary" href="https://github.com/elephancube/gitignored-backup/releases/latest">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>
@@ -100,7 +100,7 @@
         </div>
         <div>
           <h2>そのファイルだけを、確実にコピー</h2>
-          <p>gitignored-backup は、Git で無視されているファイル（以下「無視ファイル」）だけを見つけ、フォルダー構成を保ったまま、指定したフォルダーへコピーします。</p>
+          <p><span class="nowrap">gitignored-backup</span> は、Git で無視されているファイル（以下「無視ファイル」）だけを見つけ、フォルダー構成を保ったまま、指定したフォルダーへコピーします。</p>
           <ul class="checklist">
             <li>保存先は Google Drive や Dropbox の同期フォルダー、NAS、外付けディスクなど。</li>
             <li>アプリ自体はどのサーバーとも通信しません。クラウドへの転送は同期アプリに任せます。</li>
@@ -154,7 +154,7 @@
           </li>
           <li class="card card-highlight">
             <h3><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.8"/><path d="M19 12.9a10 10 0 0 0-2-1.5"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8A15 15 0 0 0 11 4.8"/><path d="M12 20h.01"/></svg><span>通信しません</span></h3>
-            <p>テレメトリも、更新確認も、外部 API の呼び出しもありません。<code>.env</code> のようなファイルを扱うアプリなので、意図してオフラインに作っています。<a href="#no-network">確認する方法</a></p>
+            <p>テレメトリも、更新確認も、外部 API の呼び出しもありません。<code>.env</code> のようなファイルを扱うアプリなので、意図してオフラインに作っています。<a href="#no-network"><span class="nowrap">確認する方法</span></a></p>
           </li>
         </ul>
       </div>
@@ -202,8 +202,8 @@
           <section class="card" aria-labelledby="dl-windows">
             <h3 id="dl-windows">Windows 11</h3>
             <ul class="files">
-              <li><code>gitignored-backup_&lt;バージョン&gt;_x64-setup.exe</code>（インストーラー）</li>
-              <li><code>gitignored-backup_&lt;バージョン&gt;_x64_en-US.msi</code>（MSI パッケージ）</li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;バージョン&gt;_</span><wbr><span class="nowrap">x64-setup.exe</span></code><span class="nowrap">（インストーラー）</span></li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;バージョン&gt;_</span><wbr><span class="nowrap">x64_</span><wbr><span class="nowrap">en-US.msi</span></code><span class="nowrap">（MSI パッケージ）</span></li>
             </ul>
             <p><strong>署名なしビルドの開き方（SmartScreen）</strong></p>
             <p>「Windows によって PC が保護されました」と表示されたら、<strong>詳細情報</strong> をクリックし、<strong>実行</strong> をクリックします。</p>
@@ -211,12 +211,12 @@
           <section class="card" aria-labelledby="dl-macos">
             <h3 id="dl-macos">macOS</h3>
             <ul class="files">
-              <li><code>gitignored-backup_&lt;バージョン&gt;_universal.dmg</code>（Apple Silicon・Intel 両対応）</li>
+              <li><code class="long"><span class="nowrap">gitignored-backup_</span><wbr><span class="nowrap">&lt;バージョン&gt;_</span><wbr><span class="nowrap">universal.dmg</span></code><span class="nowrap">（Apple Silicon・Intel 両対応）</span></li>
             </ul>
             <p><strong>署名なしビルドの開き方（Gatekeeper）</strong></p>
             <ol>
               <li>アプリを <code>アプリケーション</code> に移動して一度開きます。macOS に開けないと表示されます。</li>
-              <li><strong>システム設定 &gt; プライバシーとセキュリティ</strong> を開き、「セキュリティ」の欄で gitignored-backup の <strong>このまま開く</strong>（Open Anyway）をクリックし、パスワードで確認します。（古い macOS では、アプリを右クリックして <strong>開く</strong> を選ぶ方法もあります。）</li>
+              <li><strong>システム設定 &gt; プライバシーとセキュリティ</strong> を開き、「セキュリティ」の欄で <span class="nowrap">gitignored-backup</span> の <strong>このまま開く</strong>（Open Anyway）をクリックし、パスワードで確認します。（古い macOS では、アプリを右クリックして <strong>開く</strong> を選ぶ方法もあります。）</li>
               <li>上級者向け：ターミナルで隔離属性を外します。
                 <pre><code>xattr -dr com.apple.quarantine /Applications/gitignored-backup.app</code></pre>
               </li>
@@ -238,7 +238,7 @@
       <div class="wrap two-col">
         <div>
           <h2 id="no-network-title">通信しないことを、自分で確かめられます</h2>
-          <p>gitignored-backup は一切ネットワーク通信を行いません。テレメトリも、更新確認も、外部 API の呼び出しもありません。言葉だけを信じていただく必要はありません。</p>
+          <p><span class="nowrap">gitignored-backup</span> は一切ネットワーク通信を行いません。テレメトリも、更新確認も、外部 API の呼び出しもありません。言葉だけを信じていただく必要はありません。</p>
           <ul class="checklist">
             <li>アプリは HTTP クライアントを持ちません。HTTP 系・WebSocket 系のクレートを <code>deny.toml</code> で禁止し、CI で <code>cargo deny check</code> を実行しているので、依存に加わるとビルドが失敗します。</li>
             <li>Tauri の <code>http</code>、<code>updater</code>、<code>shell</code>、<code>opener</code> プラグインは使いません。</li>
@@ -280,7 +280,7 @@
         </details>
         <details>
           <summary><code>backup-gitignored</code> とは何が違いますか？</summary>
-          <p><code>backup-gitignored</code> は、無視ファイルを zip にまとめる小さな単発のコマンドラインツールです。gitignored-backup は常駐する GUI アプリで、スケジュール、ファイル監視、安全な削除を備えた同期モード、過去のバージョン、任意の暗号化、復元、ダッシュボードを持ちます。一度きりの zip で足りるなら、単発の CLI のほうが手軽です。</p>
+          <p><code>backup-gitignored</code> は、無視ファイルを zip にまとめる小さな単発のコマンドラインツールです。<span class="nowrap">gitignored-backup</span> は常駐する GUI アプリで、スケジュール、ファイル監視、安全な削除を備えた同期モード、過去のバージョン、任意の暗号化、復元、ダッシュボードを持ちます。一度きりの zip で足りるなら、単発の CLI のほうが手軽です。</p>
         </details>
         <details>
           <summary>更新するには？</summary>
@@ -305,7 +305,7 @@
         <li><a href="https://github.com/elephancube/gitignored-backup/blob/main/docs/spec.ja.md">仕様書</a></li>
         <li><a href="../" hreflang="en" lang="en">English</a></li>
       </ul>
-      <p>gitignored-backup は <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT ライセンス</a>で公開しています。</p>
+      <p><span class="nowrap">gitignored-backup</span> は <a href="https://github.com/elephancube/gitignored-backup/blob/main/LICENSE">MIT ライセンス</a>で公開しています。</p>
       <p>© 2026 elephancube</p>
     </div>
   </footer>
