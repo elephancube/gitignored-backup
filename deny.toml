@@ -11,11 +11,12 @@ targets = [
 
 [advisories]
 version = 2
-# Both come from age 0.12 (spec 11.13). Remove these when age updates its
+# All come from age 0.12 (spec 11.13). Remove these when age updates its
 # dependencies.
 ignore = [
   { id = "RUSTSEC-2026-0374", reason = "basic-toml: build-time only (i18n proc-macros of age)" },
   { id = "RUSTSEC-2026-0387", reason = "crypto-bigint via p256/hpke: only age's tag/tagpq recipients, unused" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend: needs nightly or avx512 target flags, which we never set (stable toolchain); age uses x25519 only, which is unaffected" },
 ]
 
 [licenses]
